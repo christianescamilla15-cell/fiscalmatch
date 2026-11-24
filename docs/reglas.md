@@ -142,25 +142,39 @@ VALIDADO / CONCILIADO / EN_EXCEPCION ──conciliar──▶ re-conciliación d
 | O1 | La cola de excepciones son los CFDIs EN_EXCEPCION con su conciliación | `backend/tests/test_maquina_estados.py::test_resolver_sin_aceptar_deja_el_cfdi_en_la_cola`, `backend/tests/e2e/test_flujo_api_por_rol.py::test_quincena_completa_por_rol` |
 | O2 | El listado filtra por estado, periodo y resultado; X-Total-Count no se pagina | `backend/tests/test_carga_y_consulta.py::test_el_listado_filtra_por_estado_periodo_y_resultado` |
 | O3 | El tablero trae todas las llaves de estado y resultado aunque valgan cero | `backend/tests/test_carga_y_consulta.py::test_el_tablero_trae_todas_las_llaves_aunque_valgan_cero`, `backend/tests/e2e/test_flujo_api_por_rol.py::test_quincena_completa_por_rol` |
-| O4 | La exportación CSV trae uuid, rfc, periodo, total, resultado, diferencia y estado de cada CFDI | `backend/tests/e2e/test_flujo_api_por_rol.py::test_quincena_completa_por_rol`, `backend/tests/test_paridad_golden.py::test_paridad_del_lote_contra_el_golden` |
+| O4 | La exportación CSV trae uuid, rfc, periodo, total, resultado, diferencia, estado y la regla que decidió (o las reglas fiscales reprobadas) de cada CFDI | `backend/tests/e2e/test_flujo_api_por_rol.py::test_quincena_completa_por_rol`, `backend/tests/test_paridad_golden.py::test_paridad_del_lote_contra_el_golden` |
 | O5 | Bitácora: login, carga, resolución y exportación quedan con su actor; se lee del más reciente al más antiguo | `backend/tests/e2e/test_flujo_api_por_rol.py::test_quincena_completa_por_rol` |
 
 ## 10. Paridad contra el oráculo (N08b) y contrato (N07)
 
-El lote golden `backend/tests/golden/lote_2026_09/` (16 CFDIs sintéticos, reporte de venta, resultado esperado
-y cifras control) lo escribe `generar_lote.py` desde un **guion declarado a mano** que se contrasta con una
-segunda lectura de estas reglas escrita aparte (no usa `app.services`). La salida que se compara es el CSV que
-exporta la API después de que cada agencia sube sus XML. Comparación por **multiconjunto** con llave UUID
-(nunca posicional) + cifras control: conteo, sumas en `Decimal`, conteos por estado/resultado y hash del lote.
+El lote golden `backend/tests/golden/lote_2026_09/` (25 CFDIs sintéticos, incluidas variantes reales del CFDI
+4.0; el reporte de venta de cada periodo con su encabezado; el resultado esperado POR CFDI y POR REGLA; y las
+cifras de control de cada corrida) lo escribe `generar_lote.py` desde un **guion declarado a mano** que se
+contrasta con una segunda lectura de estas reglas escrita aparte (no usa `app.services`). La operación se
+reproduce por la API: el analista carga los reportes, cada agencia sube sus XML, el analista corre la
+conciliación de cada periodo y exporta el corte. Comparación por **multiconjunto** con llave UUID (nunca
+posicional) + cifras control: conteo, sumas en `Decimal`, conteos por estado/resultado/regla y hash del lote.
+
+Medición vigente (25-nov-2026): **coincide en 25 de 25 CFDIs**; por regla fiscal, 25 de 25 en cada una de las
+13; por regla de decisión: EXACTA 6/6, EN_TOLERANCIA 4/4, FUERA_DE_TOLERANCIA 4/4, SIN_REPORTE 2/2,
+REPORTE_YA_CONCILIADO 1/1, y los 8 rechazos con su regla (TOTALES_COHERENTES 2/2, MONEDA_MXN 2/2,
+CONCEPTOS_CUADRAN, ESTRUCTURA_CFDI40, RFC_RECEPTOR_ESPERADO y TIPO_INGRESO 1/1); las 3 corridas registran las
+cifras del oráculo y cuadran.
 
 | # | Regla | Pruebas |
 |---|---|---|
 | P1 | El golden corresponde a su guion byte a byte y sus cifras control cuadran con sus filas | `backend/tests/test_paridad_golden.py::test_el_golden_esta_al_dia_con_su_guion`, `backend/tests/test_paridad_golden.py::test_las_cifras_control_cuadran_con_las_filas_del_golden` |
-| P2 | La salida del sistema para el lote es igual al golden (filas y cifras control) | `backend/tests/test_paridad_golden.py::test_paridad_del_lote_contra_el_golden` |
-| P3 | El orden de carga no cambia el resultado; el comparador no es posicional y cuenta duplicados | `backend/tests/test_paridad_golden.py::test_el_orden_de_carga_no_cambia_el_resultado`, `backend/tests/test_paridad_golden.py::test_el_comparador_es_por_multiconjunto_y_no_posicional`, `backend/tests/test_paridad_golden.py::test_el_comparador_normaliza_separador_de_miles_bom_y_mayusculas` |
+| P2 | La salida del sistema para el lote es igual al golden (decisión y regla de cada CFDI, y cifras control) | `backend/tests/test_paridad_golden.py::test_paridad_del_lote_contra_el_golden` |
+| P3 | El orden de carga sólo decide cuál de dos duplicados se concilia (el primero que llega); conteos e importes no cambian. El comparador no es posicional y cuenta duplicados | `backend/tests/test_paridad_golden.py::test_el_orden_de_carga_solo_decide_cual_de_los_duplicados_se_concilia`, `backend/tests/test_paridad_golden.py::test_el_comparador_es_por_multiconjunto_y_no_posicional`, `backend/tests/test_paridad_golden.py::test_el_comparador_normaliza_separador_de_miles_bom_y_mayusculas` |
 | P4 | CONTROL NEGATIVO: un golden alterado produce exactamente las diferencias sembradas | `backend/tests/test_paridad_golden.py::test_control_negativo_un_golden_alterado_se_detecta` |
-| P5 | CONTROL NEGATIVO: un reporte de venta alterado se detecta en esa fila y en las cifras control | `backend/tests/test_paridad_golden.py::test_control_negativo_un_reporte_de_venta_alterado_se_detecta` |
+| P5 | CONTROL NEGATIVO: un reporte de venta alterado se detecta en esa fila, en su regla de decisión (3 de 4) y en las cifras control | `backend/tests/test_paridad_golden.py::test_control_negativo_un_reporte_de_venta_alterado_se_detecta` |
 | P6 | El contrato OpenAPI versionado está al día y cada operación está documentada | `backend/tests/test_openapi.py::test_el_contrato_versionado_esta_al_dia`, `backend/tests/test_openapi.py::test_cada_operacion_esta_documentada` |
+| P7 | La coincidencia es completa POR REGLA: cada una de las 13 reglas fiscales y cada regla de decisión | `backend/tests/test_paridad_golden.py::test_la_coincidencia_es_completa_en_cada_regla_fiscal_y_de_decision` |
+| P8 | CONTROL NEGATIVO: un oráculo por regla alterado en UNA regla de UN CFDI se detecta sólo ahí (24 de 25) | `backend/tests/test_paridad_golden.py::test_control_negativo_un_oraculo_por_regla_alterado_se_detecta_en_esa_regla` |
+| P9 | Cada corrida registra las cifras de control que calculó el oráculo, sin descuadres | `backend/tests/test_paridad_golden.py::test_cada_corrida_registra_las_cifras_de_control_del_oraculo` |
+| P10 | El reporte que llega después de los CFDIs da el mismo resultado (la corrida concilia lo pendiente) | `backend/tests/test_paridad_golden.py::test_el_reporte_que_llega_despues_de_los_cfdis_da_el_mismo_resultado` |
+| P11 | CONTROL NEGATIVO: un reporte del lote que no cuadra con su encabezado se rechaza completo | `backend/tests/test_paridad_golden.py::test_control_negativo_un_reporte_que_no_cuadra_se_rechaza_completo` |
+| P12 | Reenviar el lote completo (CFDIs y reportes) no cambia nada ni duplica | `backend/tests/test_paridad_golden.py::test_reenviar_el_lote_completo_es_idempotente` |
 
 ## 11. Invariantes entre corridas
 

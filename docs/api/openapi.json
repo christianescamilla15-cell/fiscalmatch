@@ -925,7 +925,7 @@
         ],
         "responses": {
           "200": {
-            "description": "CSV UTF-8 con BOM (uuid, rfc_emisor, periodo, total, resultado, diferencia, estado)",
+            "description": "CSV UTF-8 con BOM (uuid, rfc_emisor, periodo, total, resultado, diferencia, estado, regla: la del motor o las reglas fiscales reprobadas)",
             "content": {
               "text/csv": {
                 "schema": {

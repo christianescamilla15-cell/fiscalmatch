@@ -1,18 +1,126 @@
 {
-  "conteo": 16,
-  "suma_total": "30452976.02",
-  "suma_diferencia": "1149.06",
+  "conteo": 25,
+  "suma_total": "30518289.35",
+  "suma_diferencia": "1150.56",
   "por_estado": {
-    "CONCILIADO": 6,
-    "EN_EXCEPCION": 6,
-    "RECHAZADO": 4
+    "CONCILIADO": 10,
+    "EN_EXCEPCION": 7,
+    "RECHAZADO": 8
   },
   "por_resultado": {
-    "(sin conciliar)": 4,
-    "MATCH": 6,
+    "(sin conciliar)": 8,
+    "MATCH": 10,
     "NO_MATCH": 2,
-    "PARCIAL": 4
+    "PARCIAL": 5
   },
-  "hash_lote": "4f9b7a0ded8bb63206f0611fd8b7f8daf131b9b81e1a0f2e425ff2efb7b56373",
-  "definicion_hash": "sha256('|'.join(uuid, rfc_emisor, periodo, total, resultado, diferencia, estado)); importes con 2 decimales y vacío si no hay; hash_lote = sha256 de las huellas ordenadas unidas por salto de línea"
+  "por_regla": {
+    "CONCEPTOS_CUADRAN": 1,
+    "EN_TOLERANCIA": 4,
+    "ESTRUCTURA_CFDI40": 1,
+    "EXACTA": 6,
+    "FUERA_DE_TOLERANCIA": 4,
+    "MONEDA_MXN": 2,
+    "REPORTE_YA_CONCILIADO": 1,
+    "RFC_RECEPTOR_ESPERADO": 1,
+    "SIN_REPORTE": 2,
+    "TIPO_INGRESO": 1,
+    "TOTALES_COHERENTES": 2
+  },
+  "hash_lote": "24c40fe70a89432d8e4fbb239abb7764248fa931b4eb9e36410d038e8a5ebbf8",
+  "reglas_fiscales": {
+    "ESTRUCTURA_CFDI40": {
+      "aprobada": 24,
+      "reprobada": 1
+    },
+    "TIPO_INGRESO": {
+      "aprobada": 24,
+      "reprobada": 1
+    },
+    "UUID_PRESENTE": {
+      "aprobada": 25,
+      "reprobada": 0
+    },
+    "UUID_NO_DUPLICADO": {
+      "aprobada": 25,
+      "reprobada": 0
+    },
+    "RFC_EMISOR_VALIDO": {
+      "aprobada": 25,
+      "reprobada": 0
+    },
+    "RFC_RECEPTOR_ESPERADO": {
+      "aprobada": 24,
+      "reprobada": 1
+    },
+    "EMISOR_REGISTRADO": {
+      "aprobada": 25,
+      "reprobada": 0
+    },
+    "CONCEPTOS_CUADRAN": {
+      "aprobada": 24,
+      "reprobada": 1
+    },
+    "TOTALES_COHERENTES": {
+      "aprobada": 23,
+      "reprobada": 2
+    },
+    "MONEDA_MXN": {
+      "aprobada": 23,
+      "reprobada": 2
+    },
+    "IMPORTE_POSITIVO": {
+      "aprobada": 25,
+      "reprobada": 0
+    },
+    "SELLO_PRESENTE": {
+      "aprobada": 25,
+      "reprobada": 0
+    },
+    "CERTIFICADO_VIGENTE": {
+      "aprobada": 25,
+      "reprobada": 0
+    }
+  },
+  "corridas": {
+    "2026-09-P1": {
+      "cargados": 9,
+      "rechazados": 2,
+      "recibidos": 7,
+      "conciliados": 4,
+      "excepciones": 3,
+      "pendientes": 0,
+      "importe_conciliado_cfdi_centavos": 22128333,
+      "importe_conciliado_reporte_centavos": 22028731,
+      "total_reportado_centavos": 22043630,
+      "total_declarado_centavos": 22043630,
+      "cuadra": true
+    },
+    "2026-09-P2": {
+      "cargados": 7,
+      "rechazados": 2,
+      "recibidos": 5,
+      "conciliados": 2,
+      "excepciones": 3,
+      "pendientes": 0,
+      "importe_conciliado_cfdi_centavos": 682800,
+      "importe_conciliado_reporte_centavos": 680000,
+      "total_reportado_centavos": 21540397,
+      "total_declarado_centavos": 21540397,
+      "cuadra": true
+    },
+    "2026-10-P1": {
+      "cargados": 9,
+      "rechazados": 4,
+      "recibidos": 5,
+      "conciliados": 4,
+      "excepciones": 1,
+      "pendientes": 0,
+      "importe_conciliado_cfdi_centavos": 3001808001,
+      "importe_conciliado_reporte_centavos": 3001807851,
+      "total_reportado_centavos": 3001807851,
+      "total_declarado_centavos": 3001807851,
+      "cuadra": true
+    }
+  },
+  "definicion_hash": "sha256('|'.join(uuid, rfc_emisor, periodo, total, resultado, diferencia, estado, regla)); importes con 2 decimales y vacío si no hay; hash_lote = sha256 de las huellas ordenadas unidas por salto de línea"
 }

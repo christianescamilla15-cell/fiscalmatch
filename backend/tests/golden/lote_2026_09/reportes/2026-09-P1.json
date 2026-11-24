@@ -1,0 +1,33 @@
+{
+  "periodo": "2026-09-P1",
+  "referencia": "RV-GOLDEN-2026-09-P1",
+  "total_declarado_centavos": 22043630,
+  "lineas_declaradas": 5,
+  "lineas": [
+    {
+      "rfc_agencia": "FICT800101AB1",
+      "comision_centavos": 953333,
+      "boletos": 22
+    },
+    {
+      "rfc_agencia": "GAL010101AA1",
+      "comision_centavos": 1160000,
+      "boletos": 27
+    },
+    {
+      "rfc_agencia": "GBE020202BB2",
+      "comision_centavos": 14900,
+      "boletos": 1
+    },
+    {
+      "rfc_agencia": "GCE030303CC3",
+      "comision_centavos": 14899,
+      "boletos": 1
+    },
+    {
+      "rfc_agencia": "GDE040404DD4",
+      "comision_centavos": 19900498,
+      "boletos": 468
+    }
+  ]
+}

@@ -50,6 +50,7 @@ from app.services.reportes import (
     ReporteEnConflicto,
     cargar_reporte,
 )
+from app.services.validacion import REGLAS
 
 #: La operación es territorio del analista; el administrador entra por herencia.
 solo_operacion = requiere_rol(Rol.ANALISTA, Rol.ADMIN)
@@ -63,7 +64,15 @@ router = APIRouter(
     responses=respuestas_error(401, 403),
 )
 
-ENCABEZADOS_CSV = ["uuid", "rfc_emisor", "periodo", "total", "resultado", "diferencia", "estado"]
+ENCABEZADOS_CSV = ["uuid", "rfc_emisor", "periodo", "total", "resultado", "diferencia", "estado", "regla"]
+
+
+def motivo_de(cfdi: Cfdi, conciliacion: Conciliacion | None) -> str:
+    """Por qué quedó así: la regla del motor, o las reglas fiscales reprobadas (unidas por +)."""
+    if conciliacion is not None:
+        return conciliacion.regla
+    reprobadas = {v.regla for v in cfdi.validaciones if not v.aprobada}
+    return "+".join(regla for regla in REGLAS if regla in reprobadas)
 
 
 # --------------------------------------------------------------------------- #
@@ -240,6 +249,7 @@ def _generar_csv(filas: Sequence[tuple[Cfdi, Conciliacion | None]]) -> Iterator[
                 conciliacion.resultado.value if conciliacion else "",
                 formatear_centavos(conciliacion.diferencia_centavos) if conciliacion else "",
                 cfdi.estado.value,
+                motivo_de(cfdi, conciliacion),
             ]
         )
         yield _vaciar()
@@ -252,7 +262,7 @@ def _generar_csv(filas: Sequence[tuple[Cfdi, Conciliacion | None]]) -> Iterator[
     responses={
         200: {
             "description": "CSV UTF-8 con BOM (uuid, rfc_emisor, periodo, total, resultado, diferencia, "
-                           "estado)",
+                           "estado, regla: la del motor o las reglas fiscales reprobadas)",
             "content": {"text/csv": {"schema": {"type": "string"}}},
         }
     },
@@ -264,7 +274,11 @@ def exportar_csv(
     estado: EstadoCfdi | None = Query(default=None, description="Filtra por estado"),
 ) -> StreamingResponse:
     """Descarga el corte de CFDIs con su veredicto de conciliación."""
-    consulta = select(Cfdi, Conciliacion).outerjoin(Conciliacion, Conciliacion.cfdi_id == Cfdi.id)
+    consulta = (
+        select(Cfdi, Conciliacion)
+        .outerjoin(Conciliacion, Conciliacion.cfdi_id == Cfdi.id)
+        .options(selectinload(Cfdi.validaciones))
+    )
     if periodo:
         consulta = consulta.where(Cfdi.periodo == periodo)
     if estado is not None:

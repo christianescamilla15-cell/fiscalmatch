@@ -44,8 +44,10 @@ from app.core.db import SessionLocal, engine  # noqa: E402
 from app.domain.models import (  # noqa: E402
     Agencia,
     Base,
+    CargaReporteVenta,
     Cfdi,
     Conciliacion,
+    CorridaConciliacion,
     EstadoCfdi,
     EventoAuditoria,
     MetodoMatch,
@@ -80,6 +82,11 @@ try:
     from app.services.conciliacion import conciliar_cfdi, resolver_manual  # noqa: E402
 except ImportError as exc:  # pragma: no cover
     raise _faltante("el motor de `app.services.conciliacion`", exc) from exc
+
+try:
+    from app.services.reportes import LineaReporte, ReporteDeclarado, cargar_reporte  # noqa: E402
+except ImportError as exc:  # pragma: no cover
+    raise _faltante("la carga de reportes de `app.services.reportes`", exc) from exc
 
 
 # ========================================================================================
@@ -240,7 +247,8 @@ def _avisar_contrato_periodo() -> None:
 
 def _limpiar(db) -> None:
     """Borra todo en orden seguro de llaves foráneas."""
-    for modelo in (EventoAuditoria, Conciliacion, Validacion, Cfdi, ReporteVenta, Usuario, Agencia):
+    for modelo in (EventoAuditoria, CorridaConciliacion, Conciliacion, Validacion, Cfdi, ReporteVenta,
+                   CargaReporteVenta, Usuario, Agencia):
         db.query(modelo).delete(synchronize_session=False)
     db.commit()
     db.expire_all()
@@ -398,7 +406,8 @@ def _crear_y_validar_cfdis(db, agencias, usuarios, settings) -> dict[str, Cfdi]:
 
 
 def _sembrar_reportes(db, agencias: list[Agencia], cfdis: dict[str, Cfdi], base: str) -> int:
-    """Un reporte de venta por cada (quincena, agencia) de la rejilla: 3 × 6 = 18.
+    """Un reporte de venta por quincena con una línea por agencia de la rejilla, cargado con el
+    servicio REAL (`cargar_reporte`): encabezado declarado + líneas, cuadre interno incluido.
 
     La comisión devengada se calibra restando la desviación planeada al importe del CFDI,
     de modo que el motor de conciliación produzca exactamente la diferencia buscada.
@@ -410,6 +419,7 @@ def _sembrar_reportes(db, agencias: list[Agencia], cfdis: dict[str, Cfdi], base:
     }
     creados = 0
     for periodo in PERIODOS:
+        lineas = []
         for indice, agencia in enumerate(agencias):
             plan = por_celda.get((periodo, indice))
             if plan is None:
@@ -417,17 +427,16 @@ def _sembrar_reportes(db, agencias: list[Agencia], cfdis: dict[str, Cfdi], base:
             cfdi = cfdis[plan.clave]
             referencia = cfdi.total_centavos if base == "total" else cfdi.subtotal_centavos
             comision = referencia - plan.desviacion_centavos
-            db.add(
-                ReporteVenta(
-                    periodo=periodo,
-                    rfc_agencia=agencia.rfc,
-                    comision_centavos=comision,
-                    # Ticket promedio de comisión: ~$425.00 por boleto.
-                    boletos=max(1, comision // 42_500),
-                    referencia=f"RV-{periodo}-{agencia.rfc}",
-                )
-            )
-            creados += 1
+            # Ticket promedio de comisión: ~$425.00 por boleto.
+            lineas.append(LineaReporte(agencia.rfc, comision, max(1, comision // 42_500)))
+        cargar_reporte(
+            db,
+            ReporteDeclarado(periodo=periodo, referencia=f"RV-{periodo}",
+                             total_declarado_centavos=sum(linea.comision_centavos for linea in lineas),
+                             lineas_declaradas=len(lineas), lineas=tuple(lineas)),
+            actor="admin@fiscalmatch.dev",
+        )
+        creados += len(lineas)
     db.flush()
     return creados
 
@@ -450,6 +459,7 @@ def _deshacer_conciliacion(db, cfdis: dict[str, Cfdi]) -> None:
     """Vuelve al punto posterior a la validación para reintentar con otra calibración."""
     db.query(Conciliacion).delete(synchronize_session=False)
     db.query(ReporteVenta).delete(synchronize_session=False)
+    db.query(CargaReporteVenta).delete(synchronize_session=False)
     db.flush()
     db.expire_all()
     for cfdi in cfdis.values():

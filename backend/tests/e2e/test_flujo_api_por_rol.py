@@ -78,12 +78,14 @@ def test_quincena_completa_por_rol(cliente, bd, escenario) -> None:
     assert exportado.status_code == 200
     assert exportado.headers["content-type"].startswith("text/csv")
     diferencia_parcial = total_de(sub_parcial) - total_de(sub_match)
+    # La regla es la del motor; la aceptación manual cambia resultado y estado, no el motivo original.
     esperado = [
-        (match["uuid"], RFC_ALFA, PERIODO, _pesos(total_de(sub_match)), "MATCH", "0.00", "CONCILIADO"),
+        (match["uuid"], RFC_ALFA, PERIODO, _pesos(total_de(sub_match)), "MATCH", "0.00", "CONCILIADO",
+         "EXACTA"),
         (parcial["uuid"], RFC_ALFA, PERIODO, _pesos(total_de(sub_parcial)), "MATCH",
-         _pesos(diferencia_parcial), "CONCILIADO"),
+         _pesos(diferencia_parcial), "CONCILIADO", "FUERA_DE_TOLERANCIA"),
         (sin_reporte["uuid"], RFC_BETA, PERIODO, _pesos(total_de(sub_sin_reporte)), "NO_MATCH", "0.00",
-         "EN_EXCEPCION"),
+         "EN_EXCEPCION", "SIN_REPORTE"),
     ]
     assert comparar(esperado, leer_csv(exportado.text)) == Diferencias()
 

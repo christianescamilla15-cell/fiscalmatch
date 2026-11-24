@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sat.gob.mx/cfd/4 http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd http://www.sat.gob.mx/TimbreFiscalDigital http://www.sat.gob.mx/sitio_internet/cfd/TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd" Version="4.0" Serie="G" Folio="21" Fecha="2026-10-12T10:00:00" Sello="Vm6MMaeKzItNQ8bdiRByDyVO+YztcXGyKDEnn2vbB7S4jiQVZo3uAS7ggzP7yscJQeon/efmDFr1ZjUbcJBRUJ+mHzxPoYTftuPhCG5adcFhGdH4X9zGddVjVZ+tMF5NpH2ow+4Qyg3HLqz2FHoH0M2JLccKIXDbCqqQ3rVNRMd2nUqI5AY/hbVY44UcQZ6GfACmE3dJii3jGLkb4Ggs0PDBqGCuxNSHH37QBKYIQEtJ4oAPxjpikkDUOTo0i7f2u7q/w70MVEeHztA9F7/ebMDWyKTOOdneC5Jtf8C7cMF1AXekHvfVzUFcuEkuBp4A6I15PKEfIXsb9rvHOctRYIPr" NoCertificado="30001000000500009901" Certificado="CR8jfSShF0IdNWBFqsTsOxHPgs3Y9LkrCNB2CTrFG6QHSm6ACmMSozETcam7iCyb4VM/bt5S3t50WrEYnzwsRYT28XwRvxVtz0YRWAeIoso8XGzf6LL+in2tSIIVEfjlwbsaO3ttOYM3wmis5gZTQkx7u/jaPmbKc4ORE0qV2rnm0wB97cGG7qq94QSNB3g6QVCaUMsuDgoc25cse+l0YD5tXJ+wEcohnS5sJrM3Dqn5wLyRemz6hwAGLtSra5V5+SwTst0zzOq42ZRld3o47OvzZ1ZCmO+kCgIZSFOtNtFb2+uOkei/WnC+vPt5JELJx/MikCostjEfaGy8ciGZuF9ceIZOD+lm7WE0ySNW/mVAybVMrahFw3Q/uRwYyibDMFsOMdwCSQeftCPfn8gtWNQ/mLwKlxgacZ01s63abynFJqxEcDF3by5+NCeR2refxYOdzFOJelsjK9jTHRpqW72jnlq9aikvFY0PGvN37GNYs1KFOY5hhIpU10jXJ8qOuwGPpBhO+rgHz0QQWjTxa/gMIlB0foaNTzvJzVbAaPkJNWYc6xWe5NNT6tuZPDLyFgp+bdh9a3Aj38eEeNNxH1G00G1ihZt85GR9/O351KnYhWsW0cUfuo0DturNMRhfy63iitSPpPIGneYI5rfi5VZjFdhfUGYCOQxRIH5uIEZaM9FVanRynAW7A/HH07giS5XarDzTa67JmEHNlEq0za0YaujndKAAEAbXZlMBDnmomCOR6C4PGS18kwl9ki6auHMvrl+2FcDR1B53q5G0OFs19CEAyqD8bPAIRXMjxAGByRO8ZSzMGDehqFmoIuaKjqyXlPaKILYIywAcr/IqxF2SoQcflzaYZ2kLMpaUVgzdOF7MPePBRyk+KXfyD20tm244XWOf2OhCRCPp5MJyq63k7iXFmjwB3vJgSJ8G+KrGBWpzGpLSy3kP+jvgiJT0SQFPQCfgCT4RoJWSBw91ThwvVfc4WXHD3fkKPueF6jZuZktYuiAu/zndTJ0y4WEvQR90OSLL5vN2u0yAzY4nPj7j//cxXloBnaEE54anis/Altckeub0yTpe1R5SsHmUywRDtt4FGY95X8Aqz7HgkDe7KxhNaNfF59CQY81sGNP//fYu99ZCYAZ4CRospgwuqJvSMcXfGVeBqKN4oEbc4KzwHddOY0MkwWy0Mv3d7x36FofMcmhse4KqC5py+NMoPhywyhSomAJh5hs05IoeG7+TPwQZg6A44nlEmKBA/BA7bvQ04EF44LOrgoUZWr/3USfwRJK4QUpoFAZ7mWzPXoj+9UkEG953VezYoCORquKgdmk86KmKXLpWPdg733JSeNqJPjSQZMu3g2yEIPuHD4GF4QBa" FormaPago="03" MetodoPago="PUE" SubTotal="4000.00" Moneda="MXN" Total="4640.00" TipoDeComprobante="E" Exportacion="01" LugarExpedicion="06600">
+  <cfdi:Emisor Rfc="GAL010101AA1" Nombre="AGENCIA GOLDEN ALFA SA DE CV" RegimenFiscal="601"/>
+  <cfdi:Receptor Rfc="FMA240101AB1" Nombre="FISCALMATCH SA DE CV" DomicilioFiscalReceptor="06600" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="80141600" Cantidad="1" ClaveUnidad="E48" Unidad="Servicio" Descripcion="Comisión del lote golden · rechazado: nota de crédito (TipoDeComprobante E)" ValorUnitario="4000.00" Importe="4000.00" ObjetoImp="02">
+      <cfdi:Impuestos>
+        <cfdi:Traslados>
+          <cfdi:Traslado Base="4000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="640.00"/>
+        </cfdi:Traslados>
+      </cfdi:Impuestos>
+    </cfdi:Concepto>
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosTrasladados="640.00">
+    <cfdi:Traslados>
+      <cfdi:Traslado Base="4000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="640.00"/>
+    </cfdi:Traslados>
+  </cfdi:Impuestos>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital xsi:schemaLocation="http://www.sat.gob.mx/TimbreFiscalDigital http://www.sat.gob.mx/sitio_internet/cfd/TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd" Version="1.1" UUID="EDBB9673-7F78-5DF4-A176-60603208BAB7" FechaTimbrado="2026-10-12T10:03:00" RfcProvCertif="PAC010101AB9" SelloCFD="Vm6MMaeKzItNQ8bdiRByDyVO+YztcXGyKDEnn2vbB7S4jiQVZo3uAS7ggzP7yscJQeon/efmDFr1ZjUbcJBRUJ+mHzxPoYTftuPhCG5adcFhGdH4X9zGddVjVZ+tMF5NpH2ow+4Qyg3HLqz2FHoH0M2JLccKIXDbCqqQ3rVNRMd2nUqI5AY/hbVY44UcQZ6GfACmE3dJii3jGLkb4Ggs0PDBqGCuxNSHH37QBKYIQEtJ4oAPxjpikkDUOTo0i7f2u7q/w70MVEeHztA9F7/ebMDWyKTOOdneC5Jtf8C7cMF1AXekHvfVzUFcuEkuBp4A6I15PKEfIXsb9rvHOctRYIPr" NoCertificadoSAT="30001000000400002319" SelloSAT="pjrtG8Hp7RS7UG37FVEMZdZ0nZPbYNWkV4JX4b1aFmDMvSB7OJ7REZQ1X+vnOLOL+gJ56PRnYALkh8IMvh4GcO+OvonmUguu/SIG2rcNtMo+8IONd0hDx0z1a0IGarPhO2zGSqb9uhRpD87VrvLEWJupvssm/AFQ9aV7eQv1t9SrRfo40v/U97HjxcShuatngge4uzTMYAX5zq4PKKObxRR91GqlxlyRQdvw+nFGOKMzLnPxMbfDZHaqF2FwEjl6Qat+1P9kpV9LixIBeTyzGwHWQ002FpBmPew3nUsQcpUVdRSt7WzrV9iDRiiC2E+QfiH4jWThWKxczw/xBAIoSkS6"/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>
