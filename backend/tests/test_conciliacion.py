@@ -5,12 +5,15 @@ Todos los importes están en CENTAVOS enteros.
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 # Permite `pytest tests/...` desde cualquier directorio: la raíz importable es `backend/`.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.domain.models import ResultadoMatch  # noqa: E402
+from app.domain.models import ReglaConciliacion, ResultadoMatch  # noqa: E402
 from app.services.conciliacion import (  # noqa: E402
     CandidatoReporte,
     conciliar,
@@ -147,3 +150,43 @@ def test_pesos_formatea_con_separador_de_miles_y_signo():
     assert pesos(5) == "$0.05 MXN"
     assert pesos(123_456) == "$1,234.56 MXN"
     assert pesos(-123_456) == "-$1,234.56 MXN"
+
+
+# --------------------------------------------------------------------------- #
+# C9: un reporte de venta concilia a lo más un comprobante en automático
+# --------------------------------------------------------------------------- #
+
+
+def test_un_reporte_que_ya_concilia_otro_cfdi_manda_el_segundo_a_excepcion():
+    """Defecto: dos CFDIs del mismo importe (otro UUID, sin cancelar el primero) se conciliaban ambos."""
+    ocupado = replace(_candidato(7, 1_160_000), conciliado_con="UUID-PRIMERO")
+
+    veredicto = _conciliar(1_160_000, [ocupado])
+
+    assert veredicto.resultado is ResultadoMatch.PARCIAL
+    assert veredicto.regla is ReglaConciliacion.REPORTE_YA_CONCILIADO
+    assert (veredicto.reporte_id, veredicto.diferencia_centavos) == (7, 0)
+    assert "UUID-PRIMERO" in veredicto.motivo
+
+
+def test_entre_varios_reportes_se_prefiere_el_libre():
+    ocupado = replace(_candidato(7, 1_160_000), conciliado_con="UUID-PRIMERO")
+    libre = _candidato(8, 1_160_050)
+
+    veredicto = _conciliar(1_160_000, [ocupado, libre])
+
+    assert (veredicto.resultado, veredicto.reporte_id) == (ResultadoMatch.MATCH, 8)
+
+
+@pytest.mark.parametrize(
+    ("total", "comision", "regla"),
+    [
+        (1_160_000, 1_160_000, ReglaConciliacion.EXACTA),
+        (1_160_000, 1_159_950, ReglaConciliacion.EN_TOLERANCIA),
+        (1_160_000, 1_100_000, ReglaConciliacion.FUERA_DE_TOLERANCIA),
+        (1_160_000, None, ReglaConciliacion.SIN_REPORTE),
+    ],
+)
+def test_cada_veredicto_declara_la_regla_que_lo_decidio(total, comision, regla):
+    candidatos = [] if comision is None else [_candidato(1, comision)]
+    assert _conciliar(total, candidatos).regla is regla

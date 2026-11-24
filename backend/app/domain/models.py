@@ -60,6 +60,20 @@ class MetodoMatch(str, enum.Enum):
     MANUAL = "MANUAL"
 
 
+class ReglaConciliacion(str, enum.Enum):
+    """Regla del motor que decidió el veredicto (docs/reglas.md, sección 3).
+
+    Se guarda como TEXTO y no como ENUM nativo de PostgreSQL: agregar un valor a un ENUM nativo exige un
+    `ALTER TYPE` que `create_all` no hace, y la columna fallaría al insertar la regla nueva.
+    """
+
+    EXACTA = "EXACTA"                                   # C3: diferencia cero
+    EN_TOLERANCIA = "EN_TOLERANCIA"                     # C3/C5: |diferencia| ≤ umbral
+    FUERA_DE_TOLERANCIA = "FUERA_DE_TOLERANCIA"         # C4
+    SIN_REPORTE = "SIN_REPORTE"                         # C2
+    REPORTE_YA_CONCILIADO = "REPORTE_YA_CONCILIADO"     # C9: el reporte ya concilia otro CFDI
+
+
 class Agencia(Base):
     __tablename__ = "agencias"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -151,6 +165,8 @@ class Conciliacion(Base):
     resultado: Mapped[ResultadoMatch] = mapped_column(Enum(ResultadoMatch), index=True)
     diferencia_centavos: Mapped[int] = mapped_column(BigInteger, default=0)
     motivo: Mapped[str] = mapped_column(String(300), default="")
+    #: Valor de `ReglaConciliacion`. Vacío sólo en filas anteriores a la migración del 25-nov-2026.
+    regla: Mapped[str] = mapped_column(String(40), default="", server_default="")
     metodo: Mapped[MetodoMatch] = mapped_column(Enum(MetodoMatch), default=MetodoMatch.AUTOMATICO)
     resuelta_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     nota_resolucion: Mapped[str | None] = mapped_column(String(500), nullable=True)

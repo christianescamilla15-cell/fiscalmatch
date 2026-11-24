@@ -52,6 +52,21 @@ rutas profundas, y que el proxy `/api` del portal llegue a la API.
    Si el `UPDATE` choca con la llave única, había dos CFDIs con el mismo UUID en distinta capitalización:
    es un duplicado real que hay que revisar a mano antes de repetir.
 
+   Para pasar una base anterior al 25-nov-2026 (la conciliación guarda la regla que la decidió; las tablas
+   nuevas de cargas de reporte y de corridas las crea `create_all` al arrancar):
+
+   ```bash
+   docker compose exec -T db psql -U fiscalmatch -d fiscalmatch <<'SQL'
+   BEGIN;
+   ALTER TABLE conciliaciones ADD COLUMN IF NOT EXISTS regla VARCHAR(40) NOT NULL DEFAULT '';
+   COMMIT;
+   SQL
+   ```
+
+   Las migraciones se aplican en orden y son las que prueba `backend/tests/test_esquema_postgres.py`: parte del
+   esquema del 19-nov-2026, aplica los bloques `SQL` de esta sección tal cual y exige que el resultado, después
+   de `create_all`, sea idéntico al esquema que crea el código desde cero.
+
 ## Revertir (no ensayado en un ambiente compartido: no existe)
 
 1. Respaldo antes de tocar nada:

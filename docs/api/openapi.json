@@ -1528,6 +1528,11 @@
             "title": "Motivo",
             "default": ""
           },
+          "regla": {
+            "type": "string",
+            "title": "Regla",
+            "default": ""
+          },
           "metodo": {
             "$ref": "#/components/schemas/MetodoMatch"
           },

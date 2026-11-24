@@ -119,6 +119,9 @@ class ConciliacionOut(_Desde):
     resultado: ResultadoMatch
     diferencia_centavos: int = 0
     motivo: str = ""
+    #: Regla del motor que decidió (EXACTA, EN_TOLERANCIA, FUERA_DE_TOLERANCIA, SIN_REPORTE,
+    #: REPORTE_YA_CONCILIADO). Vacía en conciliaciones anteriores al 25-nov-2026.
+    regla: str = ""
     metodo: MetodoMatch
     resuelta_por_id: int | None = None
     nota_resolucion: str | None = None

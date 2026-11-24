@@ -59,6 +59,8 @@ que sale.
 | C6 | La diferencia conserva el signo (+ factura de más, − de menos) | `backend/tests/test_conciliacion.py::test_diferencia_negativa_conserva_el_signo` |
 | C7 | Con varios candidatos (no debería pasar: hay UNIQUE) se toma el más cercano y se avisa en el motivo | `backend/tests/test_conciliacion.py::test_varios_candidatos_toma_el_mas_cercano` |
 | C8 | Los importes del motivo se escriben como pesos con separador de miles y signo al frente | `backend/tests/test_conciliacion.py::test_pesos_formatea_con_separador_de_miles_y_signo` |
+| C9 | Un reporte de venta concilia a lo más UN comprobante en automático: el segundo que cuadraría con él va a excepción (PARCIAL, regla REPORTE_YA_CONCILIADO, con el UUID del primero en el motivo); entre varios reportes se prefiere el libre. Antes dos facturas del mismo importe con distinto UUID quedaban ambas conciliadas (pago doble) | `backend/tests/test_conciliacion.py::test_un_reporte_que_ya_concilia_otro_cfdi_manda_el_segundo_a_excepcion`, `backend/tests/test_conciliacion.py::test_entre_varios_reportes_se_prefiere_el_libre`, `backend/tests/test_invariantes.py::test_dos_cfdis_del_mismo_importe_no_se_concilian_contra_el_mismo_reporte` |
+| C10 | Cada veredicto guarda la regla que lo decidió (EXACTA, EN_TOLERANCIA, FUERA_DE_TOLERANCIA, SIN_REPORTE, REPORTE_YA_CONCILIADO); se guarda como texto, no como ENUM nativo | `backend/tests/test_conciliacion.py::test_cada_veredicto_declara_la_regla_que_lo_decidio`, `backend/tests/test_invariantes.py::test_el_cfdi_que_ya_concilia_su_reporte_lo_conserva_al_reconciliar` |
 
 ## 4. Importes y redondeo
 
@@ -159,6 +161,18 @@ exporta la API después de que cada agencia sube sus XML. Comparación por **mul
 | P4 | CONTROL NEGATIVO: un golden alterado produce exactamente las diferencias sembradas | `backend/tests/test_paridad_golden.py::test_control_negativo_un_golden_alterado_se_detecta` |
 | P5 | CONTROL NEGATIVO: un reporte de venta alterado se detecta en esa fila y en las cifras control | `backend/tests/test_paridad_golden.py::test_control_negativo_un_reporte_de_venta_alterado_se_detecta` |
 | P6 | El contrato OpenAPI versionado está al día y cada operación está documentada | `backend/tests/test_openapi.py::test_el_contrato_versionado_esta_al_dia`, `backend/tests/test_openapi.py::test_cada_operacion_esta_documentada` |
+
+## 11. Invariantes entre corridas
+
+Lo que una sola corrida no ve: la SEGUNDA pasada (con reglas nuevas, un comprobante repetido o un reporte
+recargado) no puede deshacer lo que la primera ya resolvió.
+
+| # | Invariante | Pruebas |
+|---|---|---|
+| INV1 | Re-conciliar nunca saca de CONCILIADO a un comprobante: con reglas más estrictas el motor lanza `ReduceLoConciliado` y no cambia nada | `backend/tests/test_invariantes.py::test_reconciliar_con_reglas_mas_estrictas_no_baja_un_conciliado` |
+| INV2 | El motor no sobrescribe una aceptación manual: conserva método, responsable y nota (antes la regresaba a la cola y borraba quién la aceptó) | `backend/tests/test_invariantes.py::test_reconciliar_no_deshace_la_aceptacion_del_analista` |
+| INV3 | Un reporte no concilia dos comprobantes; el dueño del reporte lo conserva al re-conciliar | `backend/tests/test_invariantes.py::test_dos_cfdis_del_mismo_importe_no_se_concilian_contra_el_mismo_reporte`, `backend/tests/test_invariantes.py::test_el_cfdi_que_ya_concilia_su_reporte_lo_conserva_al_reconciliar` |
+| INV4 | Recargar el mismo CFDI no duplica nada (ver R1–R5) | `backend/tests/test_reenvio_idempotente.py::test_reenviar_el_mismo_cfdi_responde_409_y_no_cambia_nada`, `backend/tests/test_paridad_golden.py::test_reenviar_el_lote_completo_es_idempotente` |
 
 ## Lo que NO cubre esta tabla (y por qué)
 
