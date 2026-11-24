@@ -48,7 +48,7 @@ def test_un_cfdi_rechazado_se_archiva_con_su_desglose_y_su_bitacora(cliente, bd,
     assert sorted(r["regla"] for r in detalle["reglas_fallidas"]) == ["ESTRUCTURA_CFDI40", "MONEDA_MXN"]
     archivado = cliente.get(f"/api/cfdis/{detalle['cfdi_id']}", headers=escenario.como("alfa")).json()
     assert archivado["estado"] == "RECHAZADO" and archivado["conciliacion"] is None
-    assert len(archivado["validaciones"]) == 11
+    assert len(archivado["validaciones"]) == 13
     reprobadas = {v["regla"] for v in archivado["validaciones"] if not v["aprobada"]}
     assert reprobadas == {"ESTRUCTURA_CFDI40", "MONEDA_MXN"}
     bd.expire_all()

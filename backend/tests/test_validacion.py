@@ -52,6 +52,8 @@ def construir_cfdi(
     rfc_emisor: str = RFC_AGENCIA,
     rfc_receptor: str = RFC_RECEPTOR,
     uuid: str | None = UUID_VALIDO,
+    tipo: str | None = "I",
+    importe_concepto: str | None = None,
 ) -> str:
     """Arma un CFDI 4.0 de comisión. Cada parámetro permite romper UNA sola cosa.
 
@@ -76,7 +78,8 @@ def construir_cfdi(
         f'{atributo("SubTotal", subtotal)}'
         f'{atributo("Moneda", moneda)}'
         f'{atributo("Total", total)}'
-        ' TipoDeComprobante="I" Exportacion="01" MetodoPago="PUE"'
+        f'{atributo("TipoDeComprobante", tipo)}'
+        ' Exportacion="01" MetodoPago="PUE"'
         ' FormaPago="03" LugarExpedicion="01000">'
     )
     cuerpo = [
@@ -88,7 +91,7 @@ def construir_cfdi(
         "<cfdi:Conceptos>"
         '<cfdi:Concepto ClaveProdServ="80131500" Cantidad="1" ClaveUnidad="E48"'
         ' Descripcion="Comisión por venta de boletos" ObjetoImp="02"'
-        f' ValorUnitario="{subtotal}" Importe="{subtotal}"/>'
+        f' ValorUnitario="{importe_concepto or subtotal}" Importe="{importe_concepto or subtotal}"/>'
         "</cfdi:Conceptos>",
     ]
     if impuestos is not None:
@@ -159,6 +162,9 @@ def test_parseo_extrae_los_campos_del_comprobante() -> None:
         total_centavos=116_000,
         moneda="MXN",
         no_certificado=NO_CERTIFICADO,
+        tipo_comprobante="I",
+        conceptos=1,
+        suma_conceptos_centavos=100_000,
     )
 
 
@@ -175,8 +181,8 @@ def test_impuestos_ausentes_valen_cero() -> None:
     assert parseado.subtotal_centavos == parseado.total_centavos == 50_000
 
 
-def test_se_evaluan_las_once_reglas_sin_cortar_al_primer_fallo() -> None:
-    # CFDI roto por TODOS lados: aun así deben venir los 11 veredictos.
+def test_se_evaluan_las_trece_reglas_sin_cortar_al_primer_fallo() -> None:
+    # CFDI roto por TODOS lados: aun así deben venir los 13 veredictos.
     xml_texto = construir_cfdi(
         version="3.3",
         uuid=None,
@@ -189,11 +195,14 @@ def test_se_evaluan_las_once_reglas_sin_cortar_al_primer_fallo() -> None:
         sello=None,
         certificado=None,
         no_certificado="123",
+        tipo="E",
+        importe_concepto="99.99",
     )
     reglas = evaluar(xml_texto)
     assert sorted(reglas) == sorted(
         [
             "CERTIFICADO_VIGENTE",
+            "CONCEPTOS_CUADRAN",
             "EMISOR_REGISTRADO",
             "ESTRUCTURA_CFDI40",
             "IMPORTE_POSITIVO",
@@ -201,6 +210,7 @@ def test_se_evaluan_las_once_reglas_sin_cortar_al_primer_fallo() -> None:
             "RFC_EMISOR_VALIDO",
             "RFC_RECEPTOR_ESPERADO",
             "SELLO_PRESENTE",
+            "TIPO_INGRESO",
             "TOTALES_COHERENTES",
             "UUID_NO_DUPLICADO",
             "UUID_PRESENTE",

@@ -31,11 +31,15 @@ from zoneinfo import ZoneInfo
 
 NS_CFDI = "http://www.sat.gob.mx/cfd/4"
 NS_TFD = "http://www.sat.gob.mx/TimbreFiscalDigital"
+#: Complemento de impuestos locales: http://www.sat.gob.mx/sitio_internet/cfd/implocal/implocal.xsd
+NS_IMPLOCAL = "http://www.sat.gob.mx/implocal"
 
 #: Mapa de espacios de nombres oficial del CFDI 4.0.
 NS: dict[str, str] = {"cfdi": NS_CFDI, "tfd": NS_TFD}
 
 VERSION_ESPERADA = "4.0"
+#: catCFDI.xsd, c_TipoDeComprobante = I, E, T, N, P. Una comisión se factura con un comprobante «I».
+TIPO_ESPERADO = "I"
 
 #: Zona del calendario fiscal. Desde el 30-oct-2022 no tiene horario de verano
 #: (UTC-6 todo el año); la base de zonas (tzdata) lo sabe, así que no se fija a mano.
@@ -55,11 +59,13 @@ RE_NO_CERTIFICADO = re.compile(r"^[0-9]{20}$")
 #: Identificadores de las reglas, en el orden en que se evalúan y se reportan.
 REGLAS: tuple[str, ...] = (
     "ESTRUCTURA_CFDI40",
+    "TIPO_INGRESO",
     "UUID_PRESENTE",
     "UUID_NO_DUPLICADO",
     "RFC_EMISOR_VALIDO",
     "RFC_RECEPTOR_ESPERADO",
     "EMISOR_REGISTRADO",
+    "CONCEPTOS_CUADRAN",
     "TOTALES_COHERENTES",
     "MONEDA_MXN",
     "IMPORTE_POSITIVO",
@@ -79,7 +85,11 @@ class ErrorParseoCfdi(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class CfdiParseado:
-    """Datos extraídos del XML tal como vienen. Los importes ya en centavos."""
+    """Datos extraídos del XML tal como vienen. Los importes ya en centavos.
+
+    `impuestos_centavos` son los TRASLADADOS federales (Impuestos@TotalImpuestosTrasladados); los
+    retenidos, el descuento y los impuestos locales van aparte porque el Total los combina con signo.
+    """
 
     uuid: str
     rfc_emisor: str
@@ -92,6 +102,15 @@ class CfdiParseado:
     total_centavos: int
     moneda: str
     no_certificado: str
+    tipo_comprobante: str = ""
+    descuento_centavos: int = 0
+    retenciones_centavos: int = 0
+    traslados_locales_centavos: int = 0
+    retenciones_locales_centavos: int = 0
+    #: Número de `cfdi:Concepto` y la suma de sus importes y descuentos, redondeada UNA vez al centavo.
+    conceptos: int = 0
+    suma_conceptos_centavos: int = 0
+    descuento_conceptos_centavos: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,13 +176,8 @@ def _opcional(valor: str) -> str | None:
     return valor or None
 
 
-def a_centavos(valor: str, *, campo: str) -> int:
-    """Convierte un importe decimal en texto ("1234.56") a centavos enteros.
-
-    Usa `Decimal` de principio a fin. Jamás `float`: `float("0.1") + float("0.2")`
-    da 0.30000000000000004 y eso, acumulado sobre un periodo, es una diferencia
-    que nadie puede explicar en una auditoría.
-    """
+def _a_decimal(valor: str, *, campo: str) -> Decimal:
+    """Importe en texto → `Decimal` exacto (con todos sus decimales), o `ErrorParseoCfdi`."""
     texto = (valor or "").strip()
     if not texto:
         raise ErrorParseoCfdi(f"El atributo '{campo}' viene vacío y es obligatorio.")
@@ -175,7 +189,29 @@ def a_centavos(valor: str, *, campo: str) -> int:
         ) from exc
     if not importe.is_finite():
         raise ErrorParseoCfdi(f"El atributo '{campo}' no es un importe finito: '{texto}'.")
+    return importe
+
+
+def _centavos_de(importe: Decimal) -> int:
+    """Un `Decimal` en pesos → centavos enteros, redondeando la mitad hacia arriba (ADR 0002)."""
     return int(importe.scaleb(2).to_integral_value(ROUND_HALF_UP))
+
+
+def a_centavos(valor: str, *, campo: str) -> int:
+    """Convierte un importe decimal en texto ("1234.56") a centavos enteros.
+
+    Usa `Decimal` de principio a fin. Jamás `float`: `float("0.1") + float("0.2")`
+    da 0.30000000000000004 y eso, acumulado sobre un periodo, es una diferencia
+    que nadie puede explicar en una auditoría.
+    """
+    return _centavos_de(_a_decimal(valor, campo=campo))
+
+
+def _opcional_centavos(elemento: ET.Element | None, nombre: str, *, campo: str) -> int:
+    """Atributo de importe opcional: ausente (o el nodo ausente) vale 0."""
+    if elemento is None or not _atributo(elemento, nombre):
+        return 0
+    return a_centavos(_atributo(elemento, nombre), campo=campo)
 
 
 def _a_fecha(valor: str) -> date:
@@ -236,15 +272,39 @@ def parsear_cfdi(xml_texto: str) -> CfdiParseado:
     timbre = _descendiente(raiz, "TimbreFiscalDigital")
     uuid = _atributo(timbre, "UUID") if timbre is not None else ""
 
-    # Impuestos trasladados: nodo hijo directo del Comprobante. Si no está, 0.
+    # Impuestos del comprobante: nodo hijo DIRECTO (los de cada concepto viven más adentro). Sin él, 0.
     nodo_impuestos = _hijo(raiz, "Impuestos")
-    if nodo_impuestos is None or not _atributo(nodo_impuestos, "TotalImpuestosTrasladados"):
-        impuestos_centavos = 0
-    else:
-        impuestos_centavos = a_centavos(
-            _atributo(nodo_impuestos, "TotalImpuestosTrasladados"),
-            campo="Impuestos@TotalImpuestosTrasladados",
-        )
+    impuestos_centavos = _opcional_centavos(
+        nodo_impuestos, "TotalImpuestosTrasladados", campo="Impuestos@TotalImpuestosTrasladados"
+    )
+    retenciones_centavos = _opcional_centavos(
+        nodo_impuestos, "TotalImpuestosRetenidos", campo="Impuestos@TotalImpuestosRetenidos"
+    )
+
+    # Complemento implocal (dentro de cfdi:Complemento): TotaldeTraslados y TotaldeRetenciones, con esa
+    # capitalización exacta en implocal.xsd.
+    locales = _descendiente(raiz, "ImpuestosLocales")
+    traslados_locales = _opcional_centavos(locales, "TotaldeTraslados", campo="implocal@TotaldeTraslados")
+    retenciones_locales = _opcional_centavos(
+        locales, "TotaldeRetenciones", campo="implocal@TotaldeRetenciones"
+    )
+
+    # Conceptos: se suman en Decimal con TODOS sus decimales (t_Importe admite seis) y se redondea UNA
+    # vez al centavo; redondear cada concepto antes de sumar acumula error.
+    nodo_conceptos = _hijo(raiz, "Conceptos")
+    conceptos = [] if nodo_conceptos is None else [
+        hijo for hijo in nodo_conceptos if _nombre_local(hijo.tag) == "Concepto"
+    ]
+    suma_conceptos = sum(
+        (_a_decimal(_atributo(c, "Importe"), campo=f"Concepto[{i}]@Importe")
+         for i, c in enumerate(conceptos, start=1)),
+        Decimal(0),
+    )
+    descuento_conceptos = sum(
+        (_a_decimal(_atributo(c, "Descuento"), campo=f"Concepto[{i}]@Descuento")
+         for i, c in enumerate(conceptos, start=1) if _atributo(c, "Descuento")),
+        Decimal(0),
+    )
 
     return CfdiParseado(
         uuid=uuid,
@@ -258,7 +318,91 @@ def parsear_cfdi(xml_texto: str) -> CfdiParseado:
         total_centavos=a_centavos(_atributo(raiz, "Total"), campo="Total"),
         moneda=_atributo(raiz, "Moneda"),
         no_certificado=_atributo(raiz, "NoCertificado"),
+        tipo_comprobante=_atributo(raiz, "TipoDeComprobante"),
+        descuento_centavos=_opcional_centavos(raiz, "Descuento", campo="Descuento"),
+        retenciones_centavos=retenciones_centavos,
+        traslados_locales_centavos=traslados_locales,
+        retenciones_locales_centavos=retenciones_locales,
+        conceptos=len(conceptos),
+        suma_conceptos_centavos=_centavos_de(suma_conceptos),
+        descuento_conceptos_centavos=_centavos_de(descuento_conceptos),
     )
+
+
+# --------------------------------------------------------------------------- #
+# Cuadres internos del comprobante (los usa la validación y la corrida)
+# --------------------------------------------------------------------------- #
+
+
+def total_esperado_centavos(parseado: CfdiParseado) -> int:
+    """Total que exige el estándar a partir del desglose del propio comprobante.
+
+    cfdv40.xsd, atributo Total: «la suma del subtotal, menos los descuentos aplicables, más las
+    contribuciones recibidas (impuestos trasladados - federales y/o locales, ...) menos los impuestos
+    retenidos federales y/o locales». Los locales son los totales del complemento implocal.
+    """
+    return (
+        parseado.subtotal_centavos
+        - parseado.descuento_centavos
+        + parseado.impuestos_centavos
+        - parseado.retenciones_centavos
+        + parseado.traslados_locales_centavos
+        - parseado.retenciones_locales_centavos
+    )
+
+
+def descuadre_de_conceptos(parseado: CfdiParseado) -> str | None:
+    """Motivo por el que los conceptos no cuadran con el encabezado, o `None` si cuadran.
+
+    cfdv40.xsd: SubTotal es «la suma de los importes de los conceptos» y el Descuento del comprobante
+    «se debe registrar cuando existan conceptos con descuento» (es el total de esos descuentos).
+    """
+    if parseado.conceptos == 0:
+        return "El comprobante no trae conceptos (cfdi:Conceptos/cfdi:Concepto)."
+    motivos = []
+    if parseado.suma_conceptos_centavos != parseado.subtotal_centavos:
+        motivos.append(
+            f"La suma de los importes de los {parseado.conceptos} concepto(s) es "
+            f"{_pesos(parseado.suma_conceptos_centavos)} y el SubTotal declarado es "
+            f"{_pesos(parseado.subtotal_centavos)} (diferencia de "
+            f"{parseado.subtotal_centavos - parseado.suma_conceptos_centavos} centavos)."
+        )
+    if parseado.descuento_conceptos_centavos != parseado.descuento_centavos:
+        motivos.append(
+            f"Los descuentos de los conceptos suman {_pesos(parseado.descuento_conceptos_centavos)} y el "
+            f"Descuento del comprobante es {_pesos(parseado.descuento_centavos)}."
+        )
+    return " ".join(motivos) or None
+
+
+def _desglose_total(parseado: CfdiParseado) -> str:
+    partes = [f"SubTotal {_pesos(parseado.subtotal_centavos)}"]
+    for signo, etiqueta, centavos in (
+        ("−", "descuento", parseado.descuento_centavos),
+        ("+", "trasladados", parseado.impuestos_centavos),
+        ("−", "retenidos", parseado.retenciones_centavos),
+        ("+", "trasladados locales", parseado.traslados_locales_centavos),
+        ("−", "retenidos locales", parseado.retenciones_locales_centavos),
+    ):
+        if centavos or etiqueta == "trasladados":
+            partes.append(f"{signo} {etiqueta} {_pesos(centavos)}")
+    return " ".join(partes)
+
+
+def descuadre_de_totales(parseado: CfdiParseado) -> str | None:
+    """Motivo por el que el Total no es el que dicta su desglose, o `None` si cuadra al centavo."""
+    esperado = total_esperado_centavos(parseado)
+    if esperado == parseado.total_centavos:
+        return None
+    return (
+        f"{_desglose_total(parseado)} = {_pesos(esperado)}, pero el Total declarado es "
+        f"{_pesos(parseado.total_centavos)} (diferencia de {parseado.total_centavos - esperado} centavos)."
+    )
+
+
+def descuadres_del_cfdi(parseado: CfdiParseado) -> list[str]:
+    """Cuadres internos del comprobante (conceptos = SubTotal; desglose = Total). Vacía si cuadra."""
+    return [m for m in (descuadre_de_conceptos(parseado), descuadre_de_totales(parseado)) if m]
 
 
 # --------------------------------------------------------------------------- #
@@ -318,6 +462,24 @@ def validar(
                 if version == VERSION_ESPERADA
                 else f"Se esperaba Version='{VERSION_ESPERADA}' y se encontró "
                 f"'{version or '(ausente)'}'. {motivo_ilegible}".strip()
+            ),
+        )
+    )
+
+    # --- TIPO_INGRESO ------------------------------------------------------- #
+    # catCFDI.xsd, c_TipoDeComprobante = I, E, T, N, P. La comisión se factura con un comprobante «I»: un
+    # «E» (con importes positivos, como exige el XSD) se conciliaba como si fuera la factura.
+    tipo = parseado.tipo_comprobante.strip().upper()
+    resultados.append(
+        ResultadoRegla(
+            regla="TIPO_INGRESO",
+            aprobada=tipo == TIPO_ESPERADO,
+            detalle=(
+                f"TipoDeComprobante={TIPO_ESPERADO}."
+                if tipo == TIPO_ESPERADO
+                else f"TipoDeComprobante='{tipo or '(ausente)'}': una comisión se factura con un "
+                f"comprobante de tipo '{TIPO_ESPERADO}'; los de tipo E, T, N o P no se concilian contra "
+                "la comisión devengada."
             ),
         )
     )
@@ -404,21 +566,27 @@ def validar(
         )
     )
 
+    # --- CONCEPTOS_CUADRAN -------------------------------------------------- #
+    motivo_conceptos = descuadre_de_conceptos(parseado)
+    resultados.append(
+        ResultadoRegla(
+            regla="CONCEPTOS_CUADRAN",
+            aprobada=motivo_conceptos is None,
+            detalle=motivo_conceptos or (
+                f"Los {parseado.conceptos} concepto(s) suman el SubTotal "
+                f"{_pesos(parseado.subtotal_centavos)}."
+            ),
+        )
+    )
+
     # --- TOTALES_COHERENTES ------------------------------------------------- #
-    suma = parseado.subtotal_centavos + parseado.impuestos_centavos
-    coherentes = suma == parseado.total_centavos
+    motivo_totales = descuadre_de_totales(parseado)
     resultados.append(
         ResultadoRegla(
             regla="TOTALES_COHERENTES",
-            aprobada=coherentes,
-            detalle=(
-                f"SubTotal {_pesos(parseado.subtotal_centavos)} + impuestos "
-                f"{_pesos(parseado.impuestos_centavos)} = Total {_pesos(parseado.total_centavos)}."
-                if coherentes
-                else f"SubTotal {_pesos(parseado.subtotal_centavos)} + impuestos "
-                f"{_pesos(parseado.impuestos_centavos)} = {_pesos(suma)}, pero el Total "
-                f"declarado es {_pesos(parseado.total_centavos)} "
-                f"(diferencia de {parseado.total_centavos - suma} centavos)."
+            aprobada=motivo_totales is None,
+            detalle=motivo_totales or (
+                f"{_desglose_total(parseado)} = Total {_pesos(parseado.total_centavos)}."
             ),
         )
     )

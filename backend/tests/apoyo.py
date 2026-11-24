@@ -13,7 +13,14 @@ from pathlib import Path
 RAIZ_REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ_REPO / "seed"))
 
-from generar_cfdi import calcular_iva_centavos, construir_cfdi_xml  # noqa: E402
+from generar_cfdi import (  # noqa: E402
+    ConceptoXml,
+    RetencionXml,
+    calcular_iva_centavos,
+    construir_cfdi_xml,
+)
+
+__all__ = ["ConceptoXml", "RetencionXml", "cargar", "nuevo_uuid", "total_de", "xml_cfdi", "xml_variante"]
 
 #: RFC de la empresa receptora con el que corre la suite (se fuerza en conftest.py).
 RFC_RECEPTOR = "FMA240101AB1"
@@ -69,6 +76,38 @@ def xml_cfdi(
     if uuid != uuid.upper():
         xml = xml.replace(f' UUID="{uuid.upper()}"', f' UUID="{uuid}"', 1)
     return xml
+
+
+def xml_variante(
+    *,
+    subtotal_centavos: int,
+    total_centavos: int,
+    impuestos_centavos: int | None = None,
+    rfc_emisor: str = RFC_ALFA,
+    uuid: str | None = None,
+    fecha: str = "2026-09-03T10:00:00",
+    moneda: str = "MXN",
+    **variante,
+) -> str:
+    """CFDI 4.0 sintético con una variante del estándar (tipo, descuento, conceptos, retenciones,
+    impuestos locales, tipo de cambio). El Total se da explícito: el generador no lo calcula, para que
+    la prueba pueda escribir uno mal a propósito."""
+    impuestos = calcular_iva_centavos(subtotal_centavos) if impuestos_centavos is None else impuestos_centavos
+    return construir_cfdi_xml(
+        uuid_str=uuid or nuevo_uuid(),
+        rfc_emisor=rfc_emisor,
+        nombre_emisor="AGENCIA DE PRUEBA SA DE CV",
+        rfc_receptor=RFC_RECEPTOR,
+        serie="V",
+        folio="1",
+        fecha_iso=fecha,
+        subtotal_centavos=subtotal_centavos,
+        impuestos_centavos=impuestos,
+        total_centavos=total_centavos,
+        no_certificado=NO_CERTIFICADO,
+        moneda=moneda,
+        **variante,
+    )
 
 
 def total_de(subtotal_centavos: int) -> int:

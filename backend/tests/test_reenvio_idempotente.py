@@ -54,7 +54,7 @@ def test_reenviar_el_mismo_cfdi_responde_409_y_no_cambia_nada(cliente, bd, escen
     assert segunda.status_code == 409
     assert "ya fue cargado" in segunda.json()["detail"]
     assert _conteos(bd) == antes
-    assert antes == {"cfdis": 1, "validaciones": 11, "conciliaciones": 1, "cargas_auditadas": 1}
+    assert antes == {"cfdis": 1, "validaciones": 13, "conciliaciones": 1, "cargas_auditadas": 1}
     assert _foto_conciliacion(bd) == foto
 
 
@@ -108,4 +108,4 @@ def test_reenvio_concurrente_del_mismo_uuid_deja_una_sola_fila(postgres, cliente
         hilo.join(timeout=30)
 
     assert sorted(codigos) == [201, 409, 409, 409]
-    assert _conteos(bd) == {"cfdis": 1, "validaciones": 11, "conciliaciones": 1, "cargas_auditadas": 1}
+    assert _conteos(bd) == {"cfdis": 1, "validaciones": 13, "conciliaciones": 1, "cargas_auditadas": 1}

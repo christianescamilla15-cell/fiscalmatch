@@ -11,24 +11,30 @@ agrégala a la tabla y corre `pytest`.
 
 ## 1. Validación fiscal del CFDI 4.0 · `backend/app/services/validacion.py`
 
-Once reglas, evaluadas todas (no se corta al primer fallo); el CFDI pasa sólo si pasan todas.
+Trece reglas, evaluadas todas (no se corta al primer fallo); el CFDI pasa sólo si pasan todas. Las fuentes del
+estándar son los esquemas públicos del SAT: `cfdv40.xsd` (http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd),
+`implocal.xsd` (impuestos locales) y `catCFDI.xsd` (catálogos); cada variante de prueba cita la definición de la
+que sale.
 
 | # | Regla | Pruebas |
 |---|---|---|
-| V1 | Se evalúan las 11 reglas y se reportan todas, con su detalle | `backend/tests/test_validacion.py::test_se_evaluan_las_once_reglas_sin_cortar_al_primer_fallo`, `backend/tests/test_validacion.py::test_cfdi_valido_pasa_todas_las_reglas` |
+| V1 | Se evalúan las 13 reglas y se reportan todas, con su detalle | `backend/tests/test_validacion.py::test_se_evaluan_las_trece_reglas_sin_cortar_al_primer_fallo`, `backend/tests/test_validacion.py::test_cfdi_valido_pasa_todas_las_reglas` |
 | V2 | ESTRUCTURA_CFDI40: `Version="4.0"` | `backend/tests/test_validacion.py::test_estructura_cfdi40_falla_con_version_anterior` |
 | V3 | UUID_PRESENTE: timbre con UUID 8-4-4-4-12 hexadecimal | `backend/tests/test_validacion.py::test_uuid_presente_falla_sin_timbre`, `backend/tests/test_validacion.py::test_uuid_presente_falla_con_formato_incorrecto` |
 | V4 | UUID_NO_DUPLICADO, sin distinguir mayúsculas | `backend/tests/test_validacion.py::test_uuid_no_duplicado_falla_si_ya_fue_cargado`, `backend/tests/test_validacion.py::test_uuid_duplicado_se_detecta_sin_importar_mayusculas` |
 | V5 | RFC_EMISOR_VALIDO: persona moral (3 letras) o física (4) + AAMMDD + homoclave | `backend/tests/test_validacion.py::test_rfc_emisor_valido_falla_con_rfc_malformado` |
 | V6 | RFC_RECEPTOR_ESPERADO: emitido a la empresa receptora configurada | `backend/tests/test_validacion.py::test_rfc_receptor_esperado_falla_si_la_factura_es_para_otro` |
 | V7 | EMISOR_REGISTRADO: el emisor es una agencia activa del padrón | `backend/tests/test_validacion.py::test_emisor_registrado_falla_con_agencia_fuera_del_padron` |
-| V8 | TOTALES_COHERENTES: SubTotal + impuestos trasladados = Total, al centavo | `backend/tests/test_validacion.py::test_totales_coherentes_falla_cuando_no_suma`, `backend/tests/test_bordes_importes.py::test_cada_importe_del_xml_se_redondea_por_separado` |
+| V8 | TOTALES_COHERENTES: SubTotal − Descuento + trasladados − retenidos + trasladados locales − retenidos locales = Total, al centavo (definición de Total en `cfdv40.xsd`; antes sólo sumaba SubTotal + trasladados y rechazaba comprobantes bien hechos con retenciones, descuento o impuestos locales) | `backend/tests/test_validacion.py::test_totales_coherentes_falla_cuando_no_suma`, `backend/tests/test_bordes_importes.py::test_cada_importe_del_xml_se_redondea_por_separado`, `backend/tests/test_variantes_cfdi40.py::test_variante_bien_formada_del_cfdi40_pasa_todas_las_reglas`, `backend/tests/test_variantes_cfdi40.py::test_variante_defectuosa_del_cfdi40_falla_solo_su_regla`, `backend/tests/test_variantes_cfdi40.py::test_un_cfdi_con_retenciones_y_descuento_se_carga_y_concilia` |
 | V9 | MONEDA_MXN: las comisiones se liquidan sólo en pesos | `backend/tests/test_validacion.py::test_moneda_mxn_falla_con_divisa_extranjera` |
 | V10 | IMPORTE_POSITIVO: Total > 0 | `backend/tests/test_validacion.py::test_importe_positivo_falla_con_total_en_cero`, `backend/tests/test_validacion.py::test_importe_positivo_falla_con_total_negativo` |
 | V11 | SELLO_PRESENTE: Sello y Certificado no vacíos | `backend/tests/test_validacion.py::test_sello_presente_falla_sin_sello`, `backend/tests/test_validacion.py::test_sello_presente_falla_con_certificado_vacio` |
 | V12 | CERTIFICADO_VIGENTE: SIMULACIÓN, sólo la forma (20 dígitos) y lo dice en el detalle | `backend/tests/test_validacion.py::test_certificado_vigente_falla_si_no_trae_20_digitos`, `backend/tests/test_validacion.py::test_certificado_vigente_declara_que_es_una_simulacion` |
 | V13 | Una lista vacía de resultados NO aprueba (no se falla abierto) | `backend/tests/test_validacion.py::test_aprobado_exige_que_todas_pasen`, `backend/tests/test_validacion.py::test_aprobado_no_falla_abierto_con_lista_vacia` |
 | V14 | El parseo es fiel: extrae sin corregir; Serie/Folio ausentes son NULL e impuestos ausentes valen 0 | `backend/tests/test_validacion.py::test_parseo_extrae_los_campos_del_comprobante`, `backend/tests/test_validacion.py::test_serie_y_folio_ausentes_quedan_en_none`, `backend/tests/test_validacion.py::test_impuestos_ausentes_valen_cero` |
+| V16 | TIPO_INGRESO: la comisión se factura con `TipoDeComprobante="I"`; E, T, N y P se rechazan (`catCFDI.xsd`; antes una nota de crédito se validaba y conciliaba como factura) | `backend/tests/test_variantes_cfdi40.py::test_variante_defectuosa_del_cfdi40_falla_solo_su_regla`, `backend/tests/test_variantes_cfdi40.py::test_un_complemento_de_pago_no_es_una_factura_de_comision` |
+| V17 | CONCEPTOS_CUADRAN: la suma de los importes de los conceptos (en `Decimal`, con sus seis decimales, redondeada una vez al centavo) = SubTotal, y la suma de sus descuentos = Descuento (`cfdv40.xsd`; antes no se revisaba) | `backend/tests/test_variantes_cfdi40.py::test_variante_defectuosa_del_cfdi40_falla_solo_su_regla`, `backend/tests/test_variantes_cfdi40.py::test_variante_bien_formada_del_cfdi40_pasa_todas_las_reglas` |
+| V18 | El parseo extrae tipo, Descuento, TotalImpuestosRetenidos, impuestos locales (`TotaldeTraslados`/`TotaldeRetenciones`) y la suma de conceptos tal como vienen | `backend/tests/test_variantes_cfdi40.py::test_el_parseo_extrae_descuento_retenciones_impuestos_locales_y_conceptos` |
 | V15 | El parseo sólo falla con un documento ilegible: XML mal formado o vacío, raíz distinta, sin Emisor, importe o fecha ilegible | `backend/tests/test_validacion.py::test_parseo_falla_con_xml_mal_formado`, `backend/tests/test_validacion.py::test_parseo_falla_con_xml_vacio`, `backend/tests/test_validacion.py::test_parseo_falla_si_la_raiz_no_es_comprobante`, `backend/tests/test_validacion.py::test_parseo_falla_sin_nodo_emisor`, `backend/tests/test_validacion.py::test_parseo_falla_con_importe_no_numerico`, `backend/tests/test_validacion.py::test_parseo_falla_con_fecha_invalida` |
 
 ## 2. Carga y archivo · `backend/app/api/routers_cfdi.py`
