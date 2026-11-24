@@ -211,6 +211,24 @@ propósito.
 | K7 | Σ líneas del reporte del periodo = Σ totales declarados por sus cargas (líneas sin carga también es descuadre) | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe`, `backend/tests/test_reportes_y_corridas.py::test_dos_reportes_complementarios_del_periodo_cuadran_contra_lo_que_declararon` |
 | K8 | Cada CFDI recibido cuadra por dentro (conceptos = SubTotal; desglose = Total, las mismas funciones de V8/V17) | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe` |
 
+## 13. Integración contra PostgreSQL real: concurrencia, traducciones del ORM y migraciones
+
+SQLite serializa toda escritura y compara un ENUM como texto: lo que sigue sólo se prueba de verdad en
+PostgreSQL (en el CI es obligatorio, `FM_EXIGIR_POSTGRES=1`). Las de concurrencia son deterministas: la primera
+transacción retiene su candado; sin el `FOR UPDATE` la segunda cae en la trampa (se comprobó quitándolo).
+
+| # | Regla | Pruebas |
+|---|---|---|
+| PG1 | Dos cargas simultáneas que cuadran con el MISMO reporte: una concilia y la otra va a excepción (`FOR UPDATE` sobre el reporte; sin él, ambas conciliaban) | `backend/tests/test_integracion_postgres.py::test_dos_cargas_simultaneas_que_cuadran_con_el_mismo_reporte_concilian_una` |
+| PG2 | Dos cargas simultáneas del mismo reporte dejan una sola carga y una sola línea (llave única de la huella) | `backend/tests/test_integracion_postgres.py::test_dos_cargas_simultaneas_del_mismo_reporte_dejan_una_sola_carga` |
+| PG3 | Dos corridas simultáneas del periodo se serializan (`FOR UPDATE` sobre los CFDIs; sin él, la segunda reventaba con la llave única de `conciliaciones.cfdi_id`) | `backend/tests/test_integracion_postgres.py::test_dos_corridas_simultaneas_del_periodo_se_serializan` |
+| PG4 | Un valor de ENUM mal escrito se rechaza con 422 antes de llegar a la base (en PostgreSQL sería un 500) | `backend/tests/test_integracion_postgres.py::test_un_valor_de_enum_mal_escrito_se_rechaza_antes_de_llegar_a_la_base` |
+| PG5 | `IN ()` vacío: no se consulta | `backend/tests/test_integracion_postgres.py::test_un_in_vacio_no_consulta_y_no_falla`, `backend/tests/test_reportes_y_corridas.py::test_la_corrida_de_un_periodo_vacio_cuadra_en_cero` |
+| PG6 | Las cifras de la corrida son enteros (un `sum()` de BIGINT en PostgreSQL es NUMERIC) | `backend/tests/test_integracion_postgres.py::test_las_cifras_de_la_corrida_salen_de_la_base_como_enteros` |
+| PG7 | Ninguna consulta usa LIKE sin escapar (hoy no hay ninguna; si alguien agrega una, debe escapar «_» y «%») | `backend/tests/test_integracion_postgres.py::test_ninguna_consulta_usa_like_sin_escapar` |
+| PG8 | De la primera versión a la última: el esquema del 19-nov + los bloques SQL del RUNBOOK tal cual + `create_all` = el esquema que crea el código desde cero, y los datos sobreviven | `backend/tests/test_esquema_postgres.py::test_el_runbook_trae_las_migraciones_en_orden`, `backend/tests/test_esquema_postgres.py::test_de_la_primera_version_a_la_ultima_por_las_migraciones_del_runbook` |
+| PG9 | La API no arranca si a la base le falta una columna o tiene otro tipo (antes arrancaba y respondía 500 al tocar la columna nueva) | `backend/tests/test_esquema_postgres.py::test_una_base_sin_su_migracion_se_detecta_antes_de_atender`, `backend/tests/test_esquema_postgres.py::test_la_api_no_arranca_con_un_esquema_desactualizado` |
+
 ## Lo que NO cubre esta tabla (y por qué)
 
 - **Vigencia real del certificado (V12)**: exige consultar al SAT; el código lo simula y lo declara.

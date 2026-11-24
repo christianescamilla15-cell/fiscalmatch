@@ -81,6 +81,7 @@ rutas profundas, y que el proxy `/api` del portal llegue a la API.
 
 | Síntoma | Causa probable | Qué hacer |
 |---|---|---|
+| `api` no arranca: `EsquemaDesactualizado: ... falta la columna ...` | La base es de una versión anterior y no se le aplicó su migración | Aplicar los bloques SQL de «Cambiar de versión» en orden y volver a `make up` |
 | `api` reinicia en bucle con `connection refused` | La base aún no acepta conexiones o `FM_DATABASE_URL` apunta mal | `docker compose logs db api`; el `depends_on: service_healthy` espera a `pg_isready` |
 | Carga de un CFDI grande responde 500 `NumericValueOutOfRange` | Base creada antes del cambio a BIGINT | Aplicar la migración de «Cambiar de versión» |
 | Un CFDI cae en la quincena «equivocada» | Fecha con zona (UTC) cerca de medianoche | Esperado: se convierte a hora de México (ADR 0004); revisar la Fecha del XML |
@@ -98,4 +99,7 @@ rutas profundas, y que el proxy `/api` del portal llegue a la API.
   de la red de compose sin un límite delante.
 - Dos CFDIs SIN timbre chocan en la llave única de `uuid` (vacío): el segundo recibe 409 en vez del 422 de
   UUID_PRESENTE (ver `docs/reglas.md`, «Lo que NO cubre»).
-- No hay migraciones versionadas (Alembic): los cambios de esquema se documentan aquí a mano.
+- No hay herramienta de migraciones (Alembic): los cambios de esquema se documentan aquí, pero ya no a ciegas.
+  `backend/tests/test_esquema_postgres.py` aplica estos bloques SQL sobre el esquema del 19-nov y exige el
+  esquema que crea el código; y la API se niega a arrancar (`EsquemaDesactualizado`) si a la base le falta
+  una columna o tiene otro tipo, en vez de responder 500 en la primera consulta.
