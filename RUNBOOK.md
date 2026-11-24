@@ -13,8 +13,9 @@ Render ni de otro proveedor, y no se publica ninguna imagen. La pila se levanta 
 | `api` | `backend/Dockerfile` (`python:3.12-slim`, usuario 10001) | 8000 | crea el esquema al arrancar (`create_all`); `/health` |
 | `web` | `frontend/Dockerfile` (`nginx-unprivileged`, usuario 101) | 5173 | SPA; reenvía `/api` a `api:8000` |
 
-Variables de la API (prefijo `FM_`): `FM_DATABASE_URL`, `FM_JWT_SECRET`, `FM_RFC_RECEPTOR_ESPERADO`,
-`FM_TOLERANCIA_CENTAVOS`, `FM_TOLERANCIA_PORCENTAJE`. Los valores de `docker-compose.yml` son de desarrollo.
+Variables de la API (prefijo `FM_`): `FM_AMBIENTE` (desarrollo | pruebas | produccion), `FM_DATABASE_URL`,
+`FM_JWT_SECRET`, `FM_RFC_RECEPTOR_ESPERADO`, `FM_TOLERANCIA_CENTAVOS`, `FM_TOLERANCIA_PORCENTAJE`. Los valores de
+`docker-compose.yml` son de desarrollo (y la revisión de producción los rechaza).
 
 ## Arrancar (local)
 
@@ -92,8 +93,10 @@ rutas profundas, y que el proxy `/api` del portal llegue a la API.
 
 ## Riesgos conocidos
 
-- `FM_JWT_SECRET` tiene un valor de desarrollo por omisión y la app no se niega a arrancar con él: en
-  cualquier ambiente compartido hay que definirlo (con el de ejemplo, cualquiera puede firmar tokens).
+- `FM_JWT_SECRET` tiene un valor de desarrollo por omisión. Con `FM_AMBIENTE=produccion` la API se niega a
+  arrancar con él (o con cualquier llave del repositorio, corta, o con una base local o de pruebas); en
+  `desarrollo` arranca igual. Antes de encender un ambiente compartido: `python -m app.core.config` (desde
+  `backend/`, con sus variables) lista adónde va cada cosa y sale con 1 si algo no corresponde.
 - CORS sólo permite `localhost:5173`; el portal de compose no lo necesita porque llama por el mismo origen.
 - La API no limita el tamaño de la carga: sólo el proxy del portal (20 MB). No exponer el puerto 8000 fuera
   de la red de compose sin un límite delante.

@@ -34,6 +34,9 @@ else:
     URL_PRUEBAS_EFECTIVA = URL_PRUEBAS
 
 os.environ["FM_DATABASE_URL"] = URL_PRUEBAS_EFECTIVA
+# Ambiente «pruebas»: si FM_TEST_DATABASE_URL apunta a una base cuyo nombre no lleva «pruebas» (p. ej. la de
+# desarrollo), la suite se niega a correr ANTES de borrar sus tablas (ver app.core.config).
+os.environ["FM_AMBIENTE"] = "pruebas"
 os.environ["FM_RFC_RECEPTOR_ESPERADO"] = "FMA240101AB1"
 os.environ["FM_TOLERANCIA_CENTAVOS"] = "100"
 os.environ["FM_TOLERANCIA_PORCENTAJE"] = "0.005"
@@ -43,6 +46,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import Engine, event  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
+from app.core.config import exigir_configuracion, get_settings  # noqa: E402
 from app.core.db import SessionLocal, engine  # noqa: E402
 from app.core.seguridad import crear_token, hash_password  # noqa: E402
 from app.domain.models import Agencia, Base, Rol, Usuario  # noqa: E402
@@ -78,6 +82,7 @@ def motor() -> Iterator[Engine]:
             "FM_EXIGIR_POSTGRES=1 pero la suite corre sobre "
             f"{engine.dialect.name}: define FM_TEST_DATABASE_URL con un PostgreSQL real."
         )
+    exigir_configuracion(get_settings())                     # antes de borrar nada
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     yield engine

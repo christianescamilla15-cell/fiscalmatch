@@ -243,6 +243,19 @@ transacción retiene su candado; sin el `FOR UPDATE` la segunda cae en la trampa
 | PG8 | De la primera versión a la última: el esquema del 19-nov + los bloques SQL del RUNBOOK tal cual + `create_all` = el esquema que crea el código desde cero, y los datos sobreviven | `backend/tests/test_esquema_postgres.py::test_el_runbook_trae_las_migraciones_en_orden`, `backend/tests/test_esquema_postgres.py::test_de_la_primera_version_a_la_ultima_por_las_migraciones_del_runbook` |
 | PG9 | La API no arranca si a la base le falta una columna o tiene otro tipo (antes arrancaba y respondía 500 al tocar la columna nueva) | `backend/tests/test_esquema_postgres.py::test_una_base_sin_su_migracion_se_detecta_antes_de_atender`, `backend/tests/test_esquema_postgres.py::test_la_api_no_arranca_con_un_esquema_desactualizado` |
 
+## 14. Configuración por ambiente · `backend/app/core/config.py`
+
+`FM_AMBIENTE` (desarrollo | pruebas | produccion) sólo dice contra qué se revisa la configuración al arrancar;
+`python -m app.core.config` lista adónde va cada cosa (base, firma de tokens, CORS, receptor, tolerancias).
+FiscalMatch no envía correo ni tiene agendas: no hay destinatarios por ambiente.
+
+| # | Regla | Pruebas |
+|---|---|---|
+| CF1 | En producción, una llave de firma del repositorio (por omisión, compose, pruebas, CI) o corta detiene el arranque; las llaves del compose y del CI están listadas como públicas | `backend/tests/test_configuracion.py::test_en_produccion_una_llave_del_repositorio_detiene_el_arranque`, `backend/tests/test_configuracion.py::test_las_llaves_que_viven_en_el_compose_y_el_ci_son_conocidas_como_de_prueba`, `backend/tests/test_configuracion.py::test_la_api_no_arranca_en_produccion_con_la_llave_por_omision` |
+| CF2 | En producción no pasa una base local, de pruebas, SQLite ni un ambiente desconocido; una configuración bien hecha no tiene problemas | `backend/tests/test_configuracion.py::test_un_valor_de_prueba_o_de_desarrollo_no_pasa_en_produccion`, `backend/tests/test_configuracion.py::test_una_configuracion_de_produccion_bien_hecha_no_tiene_problemas` |
+| CF3 | Al revés: la suite (que borra tablas) no corre contra una base cuyo nombre no lleva «pruebas» | `backend/tests/test_configuracion.py::test_al_reves_la_suite_no_corre_contra_una_base_que_no_es_de_pruebas`, `backend/tests/test_configuracion.py::test_la_suite_corre_con_una_configuracion_de_pruebas_valida` |
+| CF4 | En desarrollo se informa sin detener; la lista de destinos no muestra contraseñas ni la llave | `backend/tests/test_configuracion.py::test_en_desarrollo_se_informa_pero_no_se_detiene`, `backend/tests/test_configuracion.py::test_la_lista_de_destinos_dice_adonde_va_cada_cosa_sin_secretos` |
+
 ## Lo que NO cubre esta tabla (y por qué)
 
 - **Vigencia real del certificado (V12)**: exige consultar al SAT; el código lo simula y lo declara.
