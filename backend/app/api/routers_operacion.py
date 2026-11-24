@@ -11,24 +11,30 @@ import io
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import SesionBD, UsuarioActual, registrar_auditoria, requiere_rol
 from app.api.schemas import (
+    PATRON_PERIODO,
+    CargaReporteOut,
     CfdiOut,
     ConciliacionOut,
+    CorridaOut,
     EventoAuditoriaOut,
+    ReporteVentaIn,
     ResolverIn,
     ResumenOut,
     formatear_centavos,
     respuestas_error,
 )
+from app.core.config import get_settings
 from app.domain.models import (
     Cfdi,
     Conciliacion,
+    CorridaConciliacion,
     EstadoCfdi,
     EventoAuditoria,
     ReporteVenta,
@@ -36,6 +42,14 @@ from app.domain.models import (
     Rol,
 )
 from app.services.conciliacion import TransicionInvalida, resolver_manual
+from app.services.corridas import DETENIDA, conciliar_periodo
+from app.services.reportes import (
+    LineaReporte,
+    ReporteDeclarado,
+    ReporteDescuadrado,
+    ReporteEnConflicto,
+    cargar_reporte,
+)
 
 #: La operación es territorio del analista; el administrador entra por herencia.
 solo_operacion = requiere_rol(Rol.ANALISTA, Rol.ADMIN)
@@ -292,4 +306,108 @@ def auditoria(
     del host puede corregirse hacia atrás y desordenar el expediente.
     """
     consulta = select(EventoAuditoria).order_by(EventoAuditoria.id.desc()).limit(limit)
+    return list(db.scalars(consulta).all())
+
+
+# --------------------------------------------------------------------------- #
+# Reporte de venta y corridas por periodo
+# --------------------------------------------------------------------------- #
+
+
+@router.post(
+    "/reportes-venta",
+    response_model=CargaReporteOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Cargar el reporte de venta de un periodo",
+    responses={200: {"model": CargaReporteOut, "description": "El mismo reporte ya estaba cargado: no se "
+                     "tocó nada"}, **respuestas_error(409, 422)},
+)
+def cargar_reporte_venta(
+    datos: ReporteVentaIn, db: SesionBD, usuario: UsuarioActual, respuesta: Response
+) -> CargaReporteOut:
+    """Guarda el reporte si sus líneas cuadran con el encabezado y no contradicen lo ya cargado.
+
+    Recargar el mismo contenido responde 200 con la carga original y no duplica nada. Después de cargar,
+    `POST /api/periodos/{periodo}/conciliar` re-concilia lo que estaba esperando su reporte.
+    """
+    reporte = ReporteDeclarado(
+        periodo=datos.periodo, referencia=datos.referencia,
+        total_declarado_centavos=datos.total_declarado_centavos, lineas_declaradas=datos.lineas_declaradas,
+        lineas=tuple(LineaReporte(rfc_agencia=linea.rfc_agencia, comision_centavos=linea.comision_centavos,
+                                  boletos=linea.boletos) for linea in datos.lineas),
+    )
+    try:
+        resultado = cargar_reporte(db, reporte, actor=usuario.email)
+    except ReporteDescuadrado as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"mensaje": "El reporte no cuadra con su encabezado: no se cargó nada",
+                    "descuadres": exc.descuadres},
+        ) from exc
+    except ReporteEnConflicto as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"mensaje": "El reporte contradice comisiones ya cargadas: no se cargó nada",
+                    "conflictos": exc.conflictos},
+        ) from exc
+    if resultado.nueva:
+        registrar_auditoria(
+            db, usuario, "CARGA_REPORTE_VENTA", "CargaReporteVenta", resultado.carga.id,
+            detalle=(f"{datos.periodo} · {datos.lineas_declaradas} línea(s) · total declarado "
+                     f"{formatear_centavos(datos.total_declarado_centavos)} · {datos.referencia}"),
+        )
+    else:
+        respuesta.status_code = status.HTTP_200_OK
+    db.commit()
+    salida = CargaReporteOut.model_validate(resultado.carga)
+    salida.nueva = resultado.nueva
+    return salida
+
+
+@router.post(
+    "/periodos/{periodo}/conciliar",
+    response_model=CorridaOut,
+    summary="Re-conciliar un periodo y registrar sus cifras de control",
+    responses=respuestas_error(409, 422),
+)
+def conciliar_un_periodo(
+    db: SesionBD,
+    usuario: UsuarioActual,
+    periodo: str = Path(pattern=PATRON_PERIODO, description='Ej. "2026-09-P1"'),
+) -> CorridaConciliacion:
+    """Vuelve a pasar por el motor los comprobantes del periodo con las tolerancias vigentes.
+
+    Si eso sacaría de CONCILIADO a algún comprobante, no aplica nada y responde 409 con la corrida
+    DETENIDA (que queda registrada con la lista de lo que se perdería).
+    """
+    config = get_settings()
+    corrida = conciliar_periodo(
+        db, periodo, tolerancia_centavos=config.tolerancia_centavos,
+        tolerancia_porcentaje=config.tolerancia_porcentaje, actor=usuario.email,
+    )
+    registrar_auditoria(
+        db, usuario, "CORRIDA_CONCILIACION", "CorridaConciliacion", corrida.id,
+        detalle=(f"{periodo} · {corrida.estado} · {corrida.conciliados} conciliado(s) de "
+                 f"{corrida.recibidos} · {'cuadra' if corrida.cuadra else 'NO cuadra'}"),
+    )
+    db.commit()
+    if corrida.estado == DETENIDA:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"mensaje": "La corrida se detuvo: reduciría lo ya conciliado",
+                    "corrida": CorridaOut.model_validate(corrida).model_dump(mode="json")},
+        )
+    return corrida
+
+
+@router.get("/corridas", response_model=list[CorridaOut], summary="Corridas registradas")
+def listar_corridas(
+    db: SesionBD,
+    periodo: str | None = Query(default=None, pattern=PATRON_PERIODO, description='Ej. "2026-09-P1"'),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[CorridaConciliacion]:
+    """Corridas del motor, de la más reciente a la más antigua, con sus cifras de control."""
+    consulta = select(CorridaConciliacion).order_by(CorridaConciliacion.id.desc()).limit(limit)
+    if periodo:
+        consulta = consulta.where(CorridaConciliacion.periodo == periodo)
     return list(db.scalars(consulta).all())

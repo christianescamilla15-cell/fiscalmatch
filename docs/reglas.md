@@ -173,6 +173,43 @@ recargado) no puede deshacer lo que la primera ya resolvió.
 | INV2 | El motor no sobrescribe una aceptación manual: conserva método, responsable y nota (antes la regresaba a la cola y borraba quién la aceptó) | `backend/tests/test_invariantes.py::test_reconciliar_no_deshace_la_aceptacion_del_analista` |
 | INV3 | Un reporte no concilia dos comprobantes; el dueño del reporte lo conserva al re-conciliar | `backend/tests/test_invariantes.py::test_dos_cfdis_del_mismo_importe_no_se_concilian_contra_el_mismo_reporte`, `backend/tests/test_invariantes.py::test_el_cfdi_que_ya_concilia_su_reporte_lo_conserva_al_reconciliar` |
 | INV4 | Recargar el mismo CFDI no duplica nada (ver R1–R5) | `backend/tests/test_reenvio_idempotente.py::test_reenviar_el_mismo_cfdi_responde_409_y_no_cambia_nada`, `backend/tests/test_paridad_golden.py::test_reenviar_el_lote_completo_es_idempotente` |
+| INV5 | Recargar el mismo reporte de venta (aunque cambie su referencia o el orden de sus líneas) devuelve la carga original y no duplica líneas ni cargas | `backend/tests/test_reportes_y_corridas.py::test_recargar_el_mismo_reporte_no_duplica_nada`, `backend/tests/test_reportes_y_corridas.py::test_reporte_y_corrida_por_la_api` |
+| INV6 | Una corrida con reglas que sacarían de CONCILIADO a algún comprobante se DETIENE: no aplica nada, queda registrada con la lista de lo que se perdería y la API responde 409 | `backend/tests/test_reportes_y_corridas.py::test_con_reglas_mas_estrictas_la_corrida_se_detiene_y_no_suelta_resultados`, `backend/tests/test_reportes_y_corridas.py::test_reporte_y_corrida_por_la_api` |
+| INV7 | Re-procesar el periodo sin cambios da las mismas cifras y no duplica conciliaciones; las aceptaciones manuales se conservan | `backend/tests/test_reportes_y_corridas.py::test_reprocesar_el_periodo_sin_cambios_da_las_mismas_cifras_y_no_duplica`, `backend/tests/test_reportes_y_corridas.py::test_la_corrida_conserva_las_aceptaciones_manuales` |
+| INV8 | En la corrida, lo ya conciliado conserva su reporte: el turno lo da el estado, no el id | `backend/tests/test_reportes_y_corridas.py::test_el_que_ya_esta_conciliado_conserva_su_reporte_aunque_un_pendiente_anterior_tambien_cuadre` |
+
+## 12. Reporte de venta, corrida por periodo y cifras de control · `backend/app/services/reportes.py`, `corridas.py`
+
+El reporte de venta llega por periodo con su ENCABEZADO (total de comisión y número de líneas) y sus LÍNEAS
+(una por agencia): `POST /api/reportes-venta`. La corrida (`POST /api/periodos/{periodo}/conciliar`) vuelve a
+pasar el periodo por el motor y registra sus cifras de control en `corridas_conciliacion` (`GET /api/corridas`).
+Las cifras son una función PURA del dominio (`cifras_de_control`); cada cuadre tiene un caso que lo rompe a
+propósito.
+
+| # | Regla | Pruebas |
+|---|---|---|
+| RV1 | Un reporte se guarda sólo si sus líneas suman el total declarado, llegan todas las declaradas, ninguna agencia se repite, no hay comisiones negativas y el periodo es AAAA-MM-P1/P2; si no, se rechaza COMPLETO (422 con los descuadres) | `backend/tests/test_reportes_y_corridas.py::test_un_reporte_que_cuadra_se_guarda_con_su_encabezado`, `backend/tests/test_reportes_y_corridas.py::test_un_reporte_que_no_cuadra_se_rechaza_completo` |
+| RV2 | Una línea de una agencia que ya tiene comisión en el periodo (de otra carga) rechaza el reporte completo (409): corregir una comisión no lo decide una carga | `backend/tests/test_reportes_y_corridas.py::test_un_reporte_que_contradice_lo_cargado_se_rechaza_sin_tocar_nada` |
+| RV3 | Varios reportes complementarios del periodo suman; el periodo cuadra contra lo que declararon sus cargas | `backend/tests/test_reportes_y_corridas.py::test_dos_reportes_complementarios_del_periodo_cuadran_contra_lo_que_declararon` |
+| RV4 | Cargar reportes y correr el periodo es sólo de analista y administrador; el periodo malformado es 422 | `backend/tests/test_reportes_y_corridas.py::test_reporte_y_corrida_por_la_api` |
+| CO1 | La corrida re-concilia lo que esperaba su reporte y registra cifras que cuadran (conteos e importes escritos a mano en la prueba) | `backend/tests/test_reportes_y_corridas.py::test_la_corrida_concilia_lo_que_esperaba_su_reporte_y_sus_cifras_cuadran` |
+| CO2 | Un periodo sin comprobantes cuadra en cero (sin `IN ()` vacío) | `backend/tests/test_reportes_y_corridas.py::test_la_corrida_de_un_periodo_vacio_cuadra_en_cero` |
+
+### Cifras de control por corrida
+
+`recibidos = cargados − rechazados`. Con K3 y K4 el importe conciliado cuadra contra ambos lados:
+`importe conciliado (CFDI) − conciliado sin reporte − Σ diferencias = importe conciliado (reporte)`.
+
+| # | Cuadre | Pruebas |
+|---|---|---|
+| K0 | Un periodo que cuadra da sus conteos e importes y ningún descuadre; el importe conciliado cuadra contra ambos lados | `backend/tests/test_cifras_control.py::test_un_periodo_que_cuadra_da_sus_cifras_y_ningun_descuadre`, `backend/tests/test_cifras_control.py::test_el_importe_conciliado_cuadra_contra_ambos_lados` |
+| K1 | conciliados + excepciones + pendientes = recibidos (un estado fuera del ciclo lo rompe) | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe` |
+| K2 | Todo CFDI dictaminado tiene su conciliación | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe` |
+| K3 | Lado reporte, CFDI por CFDI: total − diferencia registrada = comisión VIGENTE (detecta conciliaciones viejas tras corregir un reporte) | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe` |
+| K4 | Un reporte concilia a lo más un comprobante | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe` |
+| K5 | El reporte conciliado es de la agencia y el periodo del CFDI | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe` |
+| K7 | Σ líneas del reporte del periodo = Σ totales declarados por sus cargas (líneas sin carga también es descuadre) | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe`, `backend/tests/test_reportes_y_corridas.py::test_dos_reportes_complementarios_del_periodo_cuadran_contra_lo_que_declararon` |
+| K8 | Cada CFDI recibido cuadra por dentro (conceptos = SubTotal; desglose = Total, las mismas funciones de V8/V17) | `backend/tests/test_cifras_control.py::test_cada_cuadre_detecta_el_caso_que_lo_rompe` |
 
 ## Lo que NO cubre esta tabla (y por qué)
 

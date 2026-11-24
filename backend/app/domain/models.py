@@ -185,3 +185,59 @@ class EventoAuditoria(Base):
     entidad_id: Mapped[str] = mapped_column(String(40))
     detalle: Mapped[str] = mapped_column(Text, default="")
     ocurrido_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class CargaReporteVenta(Base):
+    """Un reporte de venta tal como llegó: encabezado declarado + su huella (lo hace idempotente).
+
+    Las líneas viven en `reportes_venta` (una por agencia y periodo). Aquí queda lo que el sistema de
+    ventas DECLARÓ (total y número de líneas), contra lo que se cuadran las líneas al cargar y en cada
+    corrida del periodo.
+    """
+
+    __tablename__ = "cargas_reporte_venta"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    periodo: Mapped[str] = mapped_column(String(10), index=True)
+    referencia: Mapped[str] = mapped_column(String(60), default="")
+    #: sha256 del contenido canónico (periodo, total, líneas): el mismo reporte no se carga dos veces.
+    huella: Mapped[str] = mapped_column(String(64), unique=True)
+    lineas_declaradas: Mapped[int] = mapped_column(Integer)
+    total_declarado_centavos: Mapped[int] = mapped_column(BigInteger)
+    cargada_por: Mapped[str] = mapped_column(String(200), default="")
+    cargada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CorridaConciliacion(Base):
+    """Una corrida del motor sobre un periodo, con sus cifras de control (docs/reglas.md, sección 12).
+
+    `estado` es APLICADA (se escribieron los veredictos) o DETENIDA (con las reglas vigentes se habría
+    sacado de CONCILIADO a algún comprobante: no se aplicó nada y `detalle` dice cuáles).
+    """
+
+    __tablename__ = "corridas_conciliacion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    periodo: Mapped[str] = mapped_column(String(10), index=True)
+    estado: Mapped[str] = mapped_column(String(20))
+    ejecutada_por: Mapped[str] = mapped_column(String(200), default="")
+    ejecutada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    tolerancia_centavos: Mapped[int] = mapped_column(BigInteger)
+    tolerancia_porcentaje: Mapped[str] = mapped_column(String(20))
+
+    cargados: Mapped[int] = mapped_column(Integer, default=0)
+    rechazados: Mapped[int] = mapped_column(Integer, default=0)
+    recibidos: Mapped[int] = mapped_column(Integer, default=0)
+    conciliados: Mapped[int] = mapped_column(Integer, default=0)
+    excepciones: Mapped[int] = mapped_column(Integer, default=0)
+    pendientes: Mapped[int] = mapped_column(Integer, default=0)
+    importe_recibido_centavos: Mapped[int] = mapped_column(BigInteger, default=0)
+    importe_conciliado_cfdi_centavos: Mapped[int] = mapped_column(BigInteger, default=0)
+    importe_conciliado_reporte_centavos: Mapped[int] = mapped_column(BigInteger, default=0)
+    diferencia_conciliada_centavos: Mapped[int] = mapped_column(BigInteger, default=0)
+    conciliado_sin_reporte_centavos: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_reportado_centavos: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_declarado_centavos: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+    cuadra: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Lista JSON de descuadres (texto legible), vacía si todo cuadra.
+    descuadres: Mapped[str] = mapped_column(Text, default="[]")
+    detalle: Mapped[str] = mapped_column(Text, default="")

@@ -196,7 +196,7 @@
             }
           },
           "409": {
-            "description": "Conflicto con el estado actual: UUID ya cargado o transición inválida",
+            "description": "Conflicto con el estado actual: UUID ya cargado, transición inválida, reporte que contradice lo cargado o corrida detenida porque reduciría lo conciliado",
             "content": {
               "application/json": {
                 "schema": {
@@ -206,7 +206,7 @@
             }
           },
           "422": {
-            "description": "Petición inválida, o CFDI rechazado por la validación fiscal (queda archivado como RECHAZADO)",
+            "description": "Petición inválida, CFDI rechazado por la validación fiscal (queda archivado como RECHAZADO) o reporte de venta que no cuadra con su encabezado",
             "content": {
               "application/json": {
                 "schema": {
@@ -749,7 +749,7 @@
             }
           },
           "409": {
-            "description": "Conflicto con el estado actual: UUID ya cargado o transición inválida",
+            "description": "Conflicto con el estado actual: UUID ya cargado, transición inválida, reporte que contradice lo cargado o corrida detenida porque reduciría lo conciliado",
             "content": {
               "application/json": {
                 "schema": {
@@ -1055,6 +1055,303 @@
         }
       }
     },
+    "/api/reportes-venta": {
+      "post": {
+        "tags": [
+          "operación"
+        ],
+        "summary": "Cargar el reporte de venta de un periodo",
+        "description": "Guarda el reporte si sus líneas cuadran con el encabezado y no contradicen lo ya cargado.\n\nRecargar el mismo contenido responde 200 con la carga original y no duplica nada. Después de cargar,\n`POST /api/periodos/{periodo}/conciliar` re-concilia lo que estaba esperando su reporte.",
+        "operationId": "cargar_reporte_venta_api_reportes_venta_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReporteVentaIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CargaReporteOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin token Bearer válido, token vencido o usuario inactivo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "El rol del usuario o su agencia no permiten la operación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "El mismo reporte ya estaba cargado: no se tocó nada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CargaReporteOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicto con el estado actual: UUID ya cargado, transición inválida, reporte que contradice lo cargado o corrida detenida porque reduciría lo conciliado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Petición inválida, CFDI rechazado por la validación fiscal (queda archivado como RECHAZADO) o reporte de venta que no cuadra con su encabezado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/periodos/{periodo}/conciliar": {
+      "post": {
+        "tags": [
+          "operación"
+        ],
+        "summary": "Re-conciliar un periodo y registrar sus cifras de control",
+        "description": "Vuelve a pasar por el motor los comprobantes del periodo con las tolerancias vigentes.\n\nSi eso sacaría de CONCILIADO a algún comprobante, no aplica nada y responde 409 con la corrida\nDETENIDA (que queda registrada con la lista de lo que se perdería).",
+        "operationId": "conciliar_un_periodo_api_periodos__periodo__conciliar_post",
+        "parameters": [
+          {
+            "name": "periodo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])-P[12]$",
+              "description": "Ej. \"2026-09-P1\"",
+              "title": "Periodo"
+            },
+            "description": "Ej. \"2026-09-P1\""
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorridaOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin token Bearer válido, token vencido o usuario inactivo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "El rol del usuario o su agencia no permiten la operación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicto con el estado actual: UUID ya cargado, transición inválida, reporte que contradice lo cargado o corrida detenida porque reduciría lo conciliado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Petición inválida, CFDI rechazado por la validación fiscal (queda archivado como RECHAZADO) o reporte de venta que no cuadra con su encabezado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/corridas": {
+      "get": {
+        "tags": [
+          "operación"
+        ],
+        "summary": "Corridas registradas",
+        "description": "Corridas del motor, de la más reciente a la más antigua, con sus cifras de control.",
+        "operationId": "listar_corridas_api_corridas_get",
+        "parameters": [
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])-P[12]$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ej. \"2026-09-P1\"",
+              "title": "Periodo"
+            },
+            "description": "Ej. \"2026-09-P1\""
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CorridaOut"
+                  },
+                  "title": "Response Listar Corridas Api Corridas Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin token Bearer válido, token vencido o usuario inactivo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "El rol del usuario o su agencia no permiten la operación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -1150,6 +1447,60 @@
           "archivo"
         ],
         "title": "Body_cargar_cfdi_api_cfdis_post"
+      },
+      "CargaReporteOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "periodo": {
+            "type": "string",
+            "title": "Periodo"
+          },
+          "referencia": {
+            "type": "string",
+            "title": "Referencia"
+          },
+          "huella": {
+            "type": "string",
+            "title": "Huella"
+          },
+          "lineas_declaradas": {
+            "type": "integer",
+            "title": "Lineas Declaradas"
+          },
+          "total_declarado_centavos": {
+            "type": "integer",
+            "title": "Total Declarado Centavos"
+          },
+          "cargada_por": {
+            "type": "string",
+            "title": "Cargada Por"
+          },
+          "cargada_en": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cargada En"
+          },
+          "nueva": {
+            "type": "boolean",
+            "title": "Nueva",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "periodo",
+          "referencia",
+          "huella",
+          "lineas_declaradas",
+          "total_declarado_centavos",
+          "cargada_por",
+          "cargada_en"
+        ],
+        "title": "CargaReporteOut"
       },
       "CfdiDetalleOut": {
         "properties": {
@@ -1580,6 +1931,139 @@
         ],
         "title": "ConciliacionOut"
       },
+      "CorridaOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "periodo": {
+            "type": "string",
+            "title": "Periodo"
+          },
+          "estado": {
+            "type": "string",
+            "title": "Estado"
+          },
+          "ejecutada_por": {
+            "type": "string",
+            "title": "Ejecutada Por"
+          },
+          "ejecutada_en": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ejecutada En"
+          },
+          "tolerancia_centavos": {
+            "type": "integer",
+            "title": "Tolerancia Centavos"
+          },
+          "tolerancia_porcentaje": {
+            "type": "string",
+            "title": "Tolerancia Porcentaje"
+          },
+          "cargados": {
+            "type": "integer",
+            "title": "Cargados"
+          },
+          "rechazados": {
+            "type": "integer",
+            "title": "Rechazados"
+          },
+          "recibidos": {
+            "type": "integer",
+            "title": "Recibidos"
+          },
+          "conciliados": {
+            "type": "integer",
+            "title": "Conciliados"
+          },
+          "excepciones": {
+            "type": "integer",
+            "title": "Excepciones"
+          },
+          "pendientes": {
+            "type": "integer",
+            "title": "Pendientes"
+          },
+          "importe_recibido_centavos": {
+            "type": "integer",
+            "title": "Importe Recibido Centavos"
+          },
+          "importe_conciliado_cfdi_centavos": {
+            "type": "integer",
+            "title": "Importe Conciliado Cfdi Centavos"
+          },
+          "importe_conciliado_reporte_centavos": {
+            "type": "integer",
+            "title": "Importe Conciliado Reporte Centavos"
+          },
+          "diferencia_conciliada_centavos": {
+            "type": "integer",
+            "title": "Diferencia Conciliada Centavos"
+          },
+          "conciliado_sin_reporte_centavos": {
+            "type": "integer",
+            "title": "Conciliado Sin Reporte Centavos"
+          },
+          "total_reportado_centavos": {
+            "type": "integer",
+            "title": "Total Reportado Centavos"
+          },
+          "total_declarado_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Declarado Centavos"
+          },
+          "cuadra": {
+            "type": "boolean",
+            "title": "Cuadra"
+          },
+          "descuadres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Descuadres"
+          },
+          "detalle": {
+            "type": "string",
+            "title": "Detalle",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "periodo",
+          "estado",
+          "ejecutada_por",
+          "ejecutada_en",
+          "tolerancia_centavos",
+          "tolerancia_porcentaje",
+          "cargados",
+          "rechazados",
+          "recibidos",
+          "conciliados",
+          "excepciones",
+          "pendientes",
+          "importe_recibido_centavos",
+          "importe_conciliado_cfdi_centavos",
+          "importe_conciliado_reporte_centavos",
+          "diferencia_conciliada_centavos",
+          "conciliado_sin_reporte_centavos",
+          "total_reportado_centavos",
+          "cuadra"
+        ],
+        "title": "CorridaOut",
+        "description": "Corrida del motor sobre un periodo con sus cifras de control (docs/reglas.md, sección 12)."
+      },
       "ErrorOut": {
         "properties": {
           "detail": {
@@ -1674,6 +2158,32 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "LineaReporteIn": {
+        "properties": {
+          "rfc_agencia": {
+            "type": "string",
+            "maxLength": 13,
+            "minLength": 12,
+            "title": "Rfc Agencia"
+          },
+          "comision_centavos": {
+            "type": "integer",
+            "title": "Comision Centavos"
+          },
+          "boletos": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Boletos",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "rfc_agencia",
+          "comision_centavos"
+        ],
+        "title": "LineaReporteIn"
+      },
       "LoginIn": {
         "properties": {
           "email": {
@@ -1703,6 +2213,49 @@
           "MANUAL"
         ],
         "title": "MetodoMatch"
+      },
+      "ReporteVentaIn": {
+        "properties": {
+          "periodo": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])-P[12]$",
+            "title": "Periodo",
+            "description": "Ej. \"2026-09-P1\""
+          },
+          "referencia": {
+            "type": "string",
+            "maxLength": 60,
+            "title": "Referencia",
+            "default": ""
+          },
+          "total_declarado_centavos": {
+            "type": "integer",
+            "title": "Total Declarado Centavos",
+            "description": "Suma de comisiones que declara el encabezado"
+          },
+          "lineas_declaradas": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lineas Declaradas"
+          },
+          "lineas": {
+            "items": {
+              "$ref": "#/components/schemas/LineaReporteIn"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "title": "Lineas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "periodo",
+          "total_declarado_centavos",
+          "lineas_declaradas",
+          "lineas"
+        ],
+        "title": "ReporteVentaIn",
+        "description": "Reporte de venta de UN periodo: encabezado declarado + líneas (una por agencia)."
       },
       "ResolverIn": {
         "properties": {
