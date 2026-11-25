@@ -1,11 +1,13 @@
 """Paridad contra un oráculo independiente (N08b): el lote golden 2026-09 de punta a punta, POR REGLA.
 
-El lote (`golden/lote_2026_09/`) son 25 CFDIs sintéticos (incluidas variantes reales del CFDI 4.0), el
-reporte de venta de cada periodo con su encabezado y lo que el oráculo espera, escrito por el guion de
+El lote (`golden/lote_2026_09/`) son 33 CFDIs sintéticos (variantes reales del CFDI 4.0, notas de crédito,
+complementos de pago y traslados, un empate, una cancelación…), el reporte de venta de cada periodo con su
+encabezado (líneas positivas, negativas y en cero) y lo que el oráculo espera, escrito por el guion de
 `golden/generar_lote.py`, que lo contrasta con su propia lectura de las reglas (no reutiliza `app.services`).
 
 La prueba hace lo que haría la operación real: el analista carga los reportes por la API, cada agencia sube
-sus XML, el analista corre la conciliación de cada periodo y exporta el corte. Se compara:
+sus XML, el analista corre la conciliación de cada periodo, registra las cancelaciones ante el SAT, vuelve a
+correr y exporta el corte. Se compara:
 
 * la DECISIÓN de cada CFDI (estado, resultado, diferencia y la regla que lo decidió o las reglas fiscales
   que reprobó) por multiconjunto con llave UUID, más las cifras control del lote;
@@ -23,10 +25,12 @@ import csv
 import importlib.util
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+from app.core.config import get_settings
 from app.core.seguridad import crear_token
 from app.domain.models import Agencia, CargaReporteVenta, ReporteVenta, Rol, Usuario
 
@@ -45,8 +49,9 @@ from paridad import (
 GOLDEN = Path(__file__).resolve().parent / "golden"
 LOTE = GOLDEN / "lote_2026_09"
 CONTROL_NEGATIVO = LOTE / "control_negativo"
-CAMPOS_CORRIDA = ("cargados", "rechazados", "recibidos", "conciliados", "excepciones", "pendientes",
-                  "importe_conciliado_cfdi_centavos", "importe_conciliado_reporte_centavos",
+CAMPOS_CORRIDA = ("cargados", "rechazados", "no_conciliables", "cancelados", "recibidos", "conciliados",
+                  "excepciones", "pendientes", "lineas", "lineas_conciliadas", "lineas_sin_factura",
+                  "lineas_en_cero", "importe_conciliado_cfdi_centavos", "importe_conciliado_reporte_centavos",
                   "total_reportado_centavos", "total_declarado_centavos", "cuadra")
 
 
@@ -60,7 +65,7 @@ def _golden() -> dict:
 
 def _cifras_golden() -> dict:
     cifras = _golden()
-    for llave in ("definicion_hash", "reglas_fiscales", "corridas"):
+    for llave in ("definicion_hash", "reglas_fiscales", "corridas", "con_veto_metodo_pago"):
         cifras.pop(llave)
     return cifras
 
@@ -109,7 +114,7 @@ def _cargar_reportes(cliente, encabezados, rutas: list[Path]) -> list[int]:
 def _subir_lote(cliente, encabezados, *, inverso: bool = False) -> dict[str, int]:
     """Cada agencia sube sus propios XML; devuelve el código HTTP por archivo."""
     xmls = sorted((LOTE / "cfdis").glob("*.xml"), reverse=inverso)
-    assert len(xmls) == 25
+    assert len(xmls) == 33
     codigos = {}
     for xml in xmls:
         rfc = xml.stem.split("-", 1)[1]
@@ -143,9 +148,21 @@ def _reglas_del_sistema(cliente, encabezados) -> dict[tuple[str, str], bool]:
 
 
 def _codigos_esperados() -> dict[str, int]:
+    estado = {f[0]: f[6] for f in ESPERADO}
     with (LOTE / "guion.csv").open(encoding="utf-8") as archivo:
-        return {f"{f['clave']}-{f['agencia']}": 422 if f["resultado"] == "RECHAZADO" else 201
+        return {f"{f['clave']}-{f['agencia']}": 422 if estado[f["uuid"]] == "RECHAZADO" else 201
                 for f in csv.DictReader(archivo)}
+
+
+def _cancelar(cliente, encabezados) -> None:
+    """Las cancelaciones ante el SAT del lote, registradas por el analista después de la primera corrida."""
+    cfdis = cliente.get("/api/cfdis?limit=500", headers=encabezados["analista"]).json()
+    lista = {c["uuid"]: c["id"] for c in cfdis}
+    with (LOTE / "cancelaciones.csv").open(encoding="utf-8") as archivo:
+        for fila in csv.DictReader(archivo):
+            respuesta = cliente.post(f"/api/cfdis/{lista[fila['uuid']]}/cancelar",
+                                     json={"motivo": fila["motivo"]}, headers=encabezados["analista"])
+            assert respuesta.status_code == 200, respuesta.text
 
 
 def _correr(cliente, bd, *, reemplazo: Path | None = None, inverso: bool = False,
@@ -157,6 +174,8 @@ def _correr(cliente, bd, *, reemplazo: Path | None = None, inverso: bool = False
     assert _subir_lote(cliente, encabezados, inverso=inverso) == _codigos_esperados()
     if not reportes_primero:
         assert set(_cargar_reportes(cliente, encabezados, _reportes(reemplazo))) == {201}
+    _conciliar_periodos(cliente, encabezados)
+    _cancelar(cliente, encabezados)
     corridas = _conciliar_periodos(cliente, encabezados)
     return encabezados, _exportar(cliente, encabezados), corridas
 
@@ -186,7 +205,7 @@ def test_el_golden_esta_al_dia_con_su_guion() -> None:
 
 
 def test_las_cifras_control_cuadran_con_las_filas_del_golden() -> None:
-    assert len(ESPERADO) == 25 and len(REGLAS_ESPERADAS) == 25 * 13
+    assert len(ESPERADO) == 33 and len(REGLAS_ESPERADAS) == 33 * 13
     assert cifras_control(ESPERADO) == _cifras_golden()
 
 
@@ -210,7 +229,7 @@ def test_la_coincidencia_es_completa_en_cada_regla_fiscal_y_de_decision(cliente,
 
     incompletas = [c for c in (*por_regla.values(), *por_decision.values()) if c.coinciden != c.total]
     assert incompletas == [], tabla(por_regla) + "\n" + tabla(por_decision)
-    assert len(por_regla) == 13 and all(c.total == 25 for c in por_regla.values())
+    assert len(por_regla) == 13 and all(c.total == 33 for c in por_regla.values())
     assert {r: c.total for r, c in por_decision.items()} == _cifras_golden()["por_regla"]
 
 
@@ -221,6 +240,7 @@ def test_cada_corrida_registra_las_cifras_de_control_del_oraculo(cliente, bd) ->
         obtenidas = {campo: corridas[periodo][campo] for campo in CAMPOS_CORRIDA}
         assert obtenidas == {campo: esperadas[campo] for campo in CAMPOS_CORRIDA}, periodo
         assert corridas[periodo]["descuadres"] == [] and corridas[periodo]["estado"] == "APLICADA"
+        assert len(corridas[periodo]["reducciones_legitimas"]) == esperadas["reducciones_legitimas"]
 
 
 def test_el_reporte_que_llega_despues_de_los_cfdis_da_el_mismo_resultado(cliente, bd) -> None:
@@ -231,17 +251,28 @@ def test_el_reporte_que_llega_despues_de_los_cfdis_da_el_mismo_resultado(cliente
     assert all(c["cuadra"] for c in corridas.values())
 
 
-def test_el_orden_de_carga_solo_decide_cual_de_los_duplicados_se_concilia(cliente, bd) -> None:
-    """En orden inverso G25 llega antes que G01 y se queda con el reporte: el primero que llega concilia y
-    el otro va a excepción. Cambia QUIÉN; los conteos y los importes del lote no cambian."""
+def test_el_orden_de_carga_no_cambia_el_resultado(cliente, bd) -> None:
+    """Revisión del 25-nov: la misma corrida con el lote en orden inverso da EXACTAMENTE el mismo resultado,
+    incluido el par de duplicados G01/G25 (antes el primero que llegaba se quedaba con la línea)."""
     _, obtenido, _ = _correr(cliente, bd, inverso=True)
 
-    g01, g25 = (f[0] for f in ESPERADO if f[7] in ("EXACTA", "REPORTE_YA_CONCILIADO")
-                and f[1] == "GAL010101AA1" and f[2] == "2026-09-P1")
-    assert comparar(ESPERADO, obtenido) == Diferencias(
-        distintas={g01: ["resultado", "estado", "regla"], g25: ["resultado", "estado", "regla"]})
-    sin_hash = {k: v for k, v in cifras_control(obtenido).items() if k != "hash_lote"}
-    assert sin_hash == {k: v for k, v in _cifras_golden().items() if k != "hash_lote"}
+    assert comparar(ESPERADO, obtenido) == Diferencias()
+    assert cifras_control(obtenido) == _cifras_golden()
+
+
+def test_con_la_bandera_de_metodo_de_pago_solo_cambia_lo_que_el_oraculo_dice(cliente, bd,
+                                                                             monkeypatch) -> None:
+    """Bandera APAGADA por omisión: encendida, el oráculo dice qué filas cambian (el PPD) y cómo; nada más."""
+    monkeypatch.setattr(get_settings(), "regla_veto_metodo_pago", True)
+    cambios = _golden()["con_veto_metodo_pago"]
+    esperado = [leer_csv(",".join(COLUMNAS) + "\n" + ",".join(cambios[f[0]][c] for c in COLUMNAS))[0]
+                if f[0] in cambios else f for f in ESPERADO]
+
+    _, obtenido, _ = _correr(cliente, bd)
+
+    assert comparar(esperado, obtenido) == Diferencias()
+    por_decision = coincidencia_por_decision(ESPERADO, obtenido)
+    assert str(por_decision["EXACTA"]).startswith(f"EXACTA: coincide en {7 - len(cambios)} de 7")
 
 
 def test_reenviar_el_lote_completo_es_idempotente(cliente, bd) -> None:
@@ -298,7 +329,7 @@ def test_control_negativo_un_oraculo_por_regla_alterado_se_detecta_en_esa_regla(
 
     incompletas = {r: (c.coinciden, c.total, c.distintas) for r, c in por_regla.items()
                    if c.coinciden != c.total}
-    assert incompletas == {sembrado["regla"]: (24, 25, (sembrado["uuid"],))}
+    assert incompletas == {sembrado["regla"]: (len(ESPERADO) - 1, len(ESPERADO), (sembrado["uuid"],))}
 
 
 def test_control_negativo_un_reporte_que_no_cuadra_se_rechaza_completo(cliente, bd) -> None:
@@ -328,7 +359,9 @@ def test_el_comparador_es_por_multiconjunto_y_no_posicional(orden: str) -> None:
 
 def test_el_comparador_normaliza_separador_de_miles_bom_y_mayusculas() -> None:
     fila = dict(zip(COLUMNAS, ESPERADO[3], strict=True))
+    con_miles = f"{Decimal(fila['total']):,.2f}"
+    assert "," in con_miles
     exportado = ("﻿" + ",".join(COLUMNAS) + "\n"
-                 + f"{fila['uuid'].lower()},{fila['rfc_emisor']},{fila['periodo']},\"200,000.00\","
+                 + f"{fila['uuid'].lower()},{fila['rfc_emisor']},{fila['periodo']},\"{con_miles}\","
                    f"{fila['resultado']},{fila['diferencia']},{fila['estado']},{fila['regla']}\n")
     assert leer_csv(exportado) == [ESPERADO[3]]

@@ -1,28 +1,44 @@
 {
   "periodo": "2026-10-P1",
   "referencia": "RV-GOLDEN-2026-10-P1",
-  "total_declarado_centavos": 3001807851,
-  "lineas_declaradas": 4,
+  "total_declarado_centavos": 2588456747,
+  "lineas_declaradas": 6,
   "lineas": [
     {
       "rfc_agencia": "GBE020202BB2",
-      "comision_centavos": 1102000,
-      "boletos": 25
+      "comision_centavos": 950000,
+      "boletos": 22,
+      "clave": "GBE020202BB2#1"
     },
     {
       "rfc_agencia": "GCE030303CC3",
-      "comision_centavos": 3000000001,
-      "boletos": 70588
+      "comision_centavos": 2586206897,
+      "boletos": 60851,
+      "clave": "GCE030303CC3#1"
     },
     {
       "rfc_agencia": "GDE040404DD4",
-      "comision_centavos": 589850,
-      "boletos": 13
+      "comision_centavos": 0,
+      "boletos": 1,
+      "clave": "D-CERO"
+    },
+    {
+      "rfc_agencia": "GDE040404DD4",
+      "comision_centavos": 499850,
+      "boletos": 11,
+      "clave": "GDE040404DD4#1"
     },
     {
       "rfc_agencia": "GEP050505EE5",
-      "comision_centavos": 116000,
-      "boletos": 2
+      "comision_centavos": 100000,
+      "boletos": 2,
+      "clave": "GEP050505EE5#1"
+    },
+    {
+      "rfc_agencia": "GEP050505EE5",
+      "comision_centavos": 700000,
+      "boletos": 16,
+      "clave": "GEP050505EE5#2"
     }
   ]
 }

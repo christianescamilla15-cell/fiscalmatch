@@ -1,125 +1,182 @@
 {
-  "conteo": 25,
-  "suma_total": "30518289.35",
+  "conteo": 33,
+  "suma_total": "30616782.32",
   "suma_diferencia": "1150.56",
   "por_estado": {
-    "CONCILIADO": 10,
-    "EN_EXCEPCION": 7,
+    "CANCELADO": 1,
+    "CONCILIADO": 11,
+    "EN_EXCEPCION": 11,
+    "NO_CONCILIABLE": 2,
     "RECHAZADO": 8
   },
   "por_resultado": {
-    "(sin conciliar)": 8,
-    "MATCH": 10,
-    "NO_MATCH": 2,
-    "PARCIAL": 5
+    "(sin conciliar)": 10,
+    "MATCH": 11,
+    "NO_MATCH": 4,
+    "PARCIAL": 8
   },
   "por_regla": {
+    "CANCELADO_SAT": 1,
     "CONCEPTOS_CUADRAN": 1,
+    "EMPATE": 3,
     "EN_TOLERANCIA": 4,
-    "ESTRUCTURA_CFDI40": 1,
-    "EXACTA": 6,
+    "ESTRUCTURA_CFDI40+RECEPTOR_ESPERADO": 1,
+    "EXACTA": 7,
     "FUERA_DE_TOLERANCIA": 4,
+    "IVA_DISTINTO": 1,
     "MONEDA_MXN": 2,
-    "REPORTE_YA_CONCILIADO": 1,
-    "RFC_RECEPTOR_ESPERADO": 1,
-    "SIN_REPORTE": 2,
-    "TIPO_INGRESO": 1,
+    "RECEPTOR_ESPERADO": 2,
+    "SIN_REPORTE": 3,
+    "TIPO_NO_CONCILIABLE": 2,
     "TOTALES_COHERENTES": 2
   },
-  "hash_lote": "24c40fe70a89432d8e4fbb239abb7764248fa931b4eb9e36410d038e8a5ebbf8",
+  "hash_lote": "d42634be833c9bb3c1d1809f4a047e43c58e221b753f4f3467d4ed8fcd7c6fe9",
   "reglas_fiscales": {
     "ESTRUCTURA_CFDI40": {
-      "aprobada": 24,
+      "aprobada": 32,
       "reprobada": 1
     },
-    "TIPO_INGRESO": {
-      "aprobada": 24,
-      "reprobada": 1
+    "TIPO_COMPROBANTE": {
+      "aprobada": 33,
+      "reprobada": 0
     },
     "UUID_PRESENTE": {
-      "aprobada": 25,
+      "aprobada": 33,
       "reprobada": 0
     },
     "UUID_NO_DUPLICADO": {
-      "aprobada": 25,
+      "aprobada": 33,
       "reprobada": 0
     },
     "RFC_EMISOR_VALIDO": {
-      "aprobada": 25,
+      "aprobada": 33,
       "reprobada": 0
     },
-    "RFC_RECEPTOR_ESPERADO": {
-      "aprobada": 24,
-      "reprobada": 1
+    "RECEPTOR_ESPERADO": {
+      "aprobada": 30,
+      "reprobada": 3
     },
     "EMISOR_REGISTRADO": {
-      "aprobada": 25,
+      "aprobada": 33,
       "reprobada": 0
     },
     "CONCEPTOS_CUADRAN": {
-      "aprobada": 24,
+      "aprobada": 32,
       "reprobada": 1
     },
     "TOTALES_COHERENTES": {
-      "aprobada": 23,
+      "aprobada": 31,
       "reprobada": 2
     },
     "MONEDA_MXN": {
-      "aprobada": 23,
+      "aprobada": 31,
       "reprobada": 2
     },
     "IMPORTE_POSITIVO": {
-      "aprobada": 25,
+      "aprobada": 33,
       "reprobada": 0
     },
     "SELLO_PRESENTE": {
-      "aprobada": 25,
+      "aprobada": 33,
       "reprobada": 0
     },
     "CERTIFICADO_VIGENTE": {
-      "aprobada": 25,
+      "aprobada": 33,
       "reprobada": 0
     }
   },
   "corridas": {
     "2026-09-P1": {
-      "cargados": 9,
+      "cargados": 11,
       "rechazados": 2,
-      "recibidos": 7,
+      "no_conciliables": 1,
+      "cancelados": 0,
+      "recibidos": 8,
       "conciliados": 4,
-      "excepciones": 3,
+      "excepciones": 4,
       "pendientes": 0,
-      "importe_conciliado_cfdi_centavos": 22128333,
-      "importe_conciliado_reporte_centavos": 22028731,
-      "total_reportado_centavos": 22043630,
-      "total_declarado_centavos": 22043630,
-      "cuadra": true
+      "lineas": 6,
+      "lineas_conciliadas": 4,
+      "lineas_sin_factura": 2,
+      "lineas_en_cero": 0,
+      "importe_conciliado_cfdi_centavos": 21715000,
+      "importe_conciliado_reporte_centavos": 21615398,
+      "total_reportado_centavos": 22630297,
+      "total_declarado_centavos": 22630297,
+      "cuadra": true,
+      "reducciones_legitimas": 0
     },
     "2026-09-P2": {
-      "cargados": 7,
+      "cargados": 11,
       "rechazados": 2,
-      "recibidos": 5,
-      "conciliados": 2,
-      "excepciones": 3,
+      "no_conciliables": 1,
+      "cancelados": 0,
+      "recibidos": 8,
+      "conciliados": 3,
+      "excepciones": 5,
       "pendientes": 0,
-      "importe_conciliado_cfdi_centavos": 682800,
-      "importe_conciliado_reporte_centavos": 680000,
-      "total_reportado_centavos": 21540397,
-      "total_declarado_centavos": 21540397,
-      "cuadra": true
+      "lineas": 9,
+      "lineas_conciliadas": 3,
+      "lineas_sin_factura": 6,
+      "lineas_en_cero": 0,
+      "importe_conciliado_cfdi_centavos": 619007,
+      "importe_conciliado_reporte_centavos": 616207,
+      "total_reportado_centavos": 22636605,
+      "total_declarado_centavos": 22636605,
+      "cuadra": true,
+      "reducciones_legitimas": 0
     },
     "2026-10-P1": {
-      "cargados": 9,
-      "rechazados": 4,
-      "recibidos": 5,
+      "cargados": 10,
+      "rechazados": 3,
+      "no_conciliables": 0,
+      "cancelados": 1,
+      "recibidos": 6,
       "conciliados": 4,
-      "excepciones": 1,
+      "excepciones": 2,
       "pendientes": 0,
-      "importe_conciliado_cfdi_centavos": 3001808001,
-      "importe_conciliado_reporte_centavos": 3001807851,
-      "total_reportado_centavos": 3001807851,
-      "total_declarado_centavos": 3001807851,
-      "cuadra": true
+      "lineas": 6,
+      "lineas_conciliadas": 4,
+      "lineas_sin_factura": 1,
+      "lineas_en_cero": 1,
+      "importe_conciliado_cfdi_centavos": 2587756897,
+      "importe_conciliado_reporte_centavos": 2587756747,
+      "total_reportado_centavos": 2588456747,
+      "total_declarado_centavos": 2588456747,
+      "cuadra": true,
+      "reducciones_legitimas": 1
+    },
+    "2026-10-P2": {
+      "cargados": 1,
+      "rechazados": 1,
+      "no_conciliables": 0,
+      "cancelados": 0,
+      "recibidos": 0,
+      "conciliados": 0,
+      "excepciones": 0,
+      "pendientes": 0,
+      "lineas": 0,
+      "lineas_conciliadas": 0,
+      "lineas_sin_factura": 0,
+      "lineas_en_cero": 0,
+      "importe_conciliado_cfdi_centavos": 0,
+      "importe_conciliado_reporte_centavos": 0,
+      "total_reportado_centavos": 0,
+      "total_declarado_centavos": null,
+      "cuadra": true,
+      "reducciones_legitimas": 0
+    }
+  },
+  "con_veto_metodo_pago": {
+    "136BC009-F6AA-5912-933A-7BC3DF7F6CCE": {
+      "uuid": "136BC009-F6AA-5912-933A-7BC3DF7F6CCE",
+      "rfc_emisor": "GBE020202BB2",
+      "periodo": "2026-09-P1",
+      "total": "8120.00",
+      "resultado": "PARCIAL",
+      "diferencia": "0.00",
+      "estado": "EN_EXCEPCION",
+      "regla": "METODO_PAGO"
     }
   },
   "definicion_hash": "sha256('|'.join(uuid, rfc_emisor, periodo, total, resultado, diferencia, estado, regla)); importes con 2 decimales y vacío si no hay; hash_lote = sha256 de las huellas ordenadas unidas por salto de línea"

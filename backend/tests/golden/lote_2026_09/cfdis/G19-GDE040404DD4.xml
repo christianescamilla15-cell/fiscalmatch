@@ -3,7 +3,7 @@
   <cfdi:Emisor Rfc="GDE040404DD4" Nombre="AGENCIA GOLDEN DELTA SA DE CV" RegimenFiscal="601"/>
   <cfdi:Receptor Rfc="FMA240101AB1" Nombre="FISCALMATCH SA DE CV" DomicilioFiscalReceptor="06600" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
   <cfdi:Conceptos>
-    <cfdi:Concepto ClaveProdServ="80141600" Cantidad="1" ClaveUnidad="E48" Unidad="Servicio" Descripcion="Comisión del lote golden · traslado local (implocal) sumado al Total" ValorUnitario="5000.00" Importe="5000.00" ObjetoImp="02">
+    <cfdi:Concepto ClaveProdServ="80141600" Cantidad="1" ClaveUnidad="E48" Unidad="Servicio" Descripcion="Comisión del lote golden · traslado local (implocal) sumado al Total; no entra a la base" ValorUnitario="5000.00" Importe="5000.00" ObjetoImp="02">
       <cfdi:Impuestos>
         <cfdi:Traslados>
           <cfdi:Traslado Base="5000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="800.00"/>

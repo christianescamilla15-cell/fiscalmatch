@@ -3,7 +3,7 @@
   <cfdi:Emisor Rfc="FICT800101AB1" Nombre="PERSONA FISICA GOLDEN FICTICIA" RegimenFiscal="601"/>
   <cfdi:Receptor Rfc="FMA240101AB1" Nombre="FISCALMATCH SA DE CV" DomicilioFiscalReceptor="06600" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
   <cfdi:Conceptos>
-    <cfdi:Concepto ClaveProdServ="80141600" Cantidad="1" ClaveUnidad="E48" Unidad="Servicio" Descripcion="Comisión del lote golden · persona física con retención de ISR e IVA: Total = SubTotal + IVA − retenidos" ValorUnitario="10000.00" Importe="10000.00" ObjetoImp="02">
+    <cfdi:Concepto ClaveProdServ="80141600" Cantidad="1" ClaveUnidad="E48" Unidad="Servicio" Descripcion="Comisión del lote golden · persona física con retención de ISR e IVA: base contra base, sin falso descuadre por el neto" ValorUnitario="10000.00" Importe="10000.00" ObjetoImp="02">
       <cfdi:Impuestos>
         <cfdi:Traslados>
           <cfdi:Traslado Base="10000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="1600.00"/>
