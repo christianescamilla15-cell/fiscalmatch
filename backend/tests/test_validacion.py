@@ -165,6 +165,11 @@ def test_parseo_extrae_los_campos_del_comprobante() -> None:
         tipo_comprobante="I",
         conceptos=1,
         suma_conceptos_centavos=100_000,
+        receptor_nombre="Receptor Demo",
+        receptor_regimen="601",
+        receptor_cp="01000",
+        metodo_pago="PUE",
+        forma_pago="03",
     )
 
 
@@ -195,7 +200,7 @@ def test_se_evaluan_las_trece_reglas_sin_cortar_al_primer_fallo() -> None:
         sello=None,
         certificado=None,
         no_certificado="123",
-        tipo="E",
+        tipo="N",
         importe_concepto="99.99",
     )
     reglas = evaluar(xml_texto)
@@ -208,9 +213,9 @@ def test_se_evaluan_las_trece_reglas_sin_cortar_al_primer_fallo() -> None:
             "IMPORTE_POSITIVO",
             "MONEDA_MXN",
             "RFC_EMISOR_VALIDO",
-            "RFC_RECEPTOR_ESPERADO",
+            "RECEPTOR_ESPERADO",
             "SELLO_PRESENTE",
-            "TIPO_INGRESO",
+            "TIPO_COMPROBANTE",
             "TOTALES_COHERENTES",
             "UUID_NO_DUPLICADO",
             "UUID_PRESENTE",
@@ -263,8 +268,8 @@ def test_rfc_emisor_valido_falla_con_rfc_malformado() -> None:
 
 def test_rfc_receptor_esperado_falla_si_la_factura_es_para_otro() -> None:
     reglas = evaluar(construir_cfdi(rfc_receptor="OTR990101XY0"))
-    solo_falla(reglas, "RFC_RECEPTOR_ESPERADO")
-    assert RFC_RECEPTOR in reglas["RFC_RECEPTOR_ESPERADO"].detalle
+    solo_falla(reglas, "RECEPTOR_ESPERADO")
+    assert RFC_RECEPTOR in reglas["RECEPTOR_ESPERADO"].detalle
 
 
 def test_emisor_registrado_falla_con_agencia_fuera_del_padron() -> None:
@@ -417,3 +422,69 @@ def test_aprobado_exige_que_todas_pasen() -> None:
 def test_aprobado_no_falla_abierto_con_lista_vacia() -> None:
     # "No se evaluó nada" NO es "pasó la validación".
     assert aprobado([]) is False
+
+
+# --------------------------------------------------------------------------- #
+# Receptor 4.0, método de pago y CFDI relacionados (revisión de conciliación, 25-nov-2026)
+# --------------------------------------------------------------------------- #
+
+RECEPTOR_DEMO = {"nombre_receptor_esperado": "RECEPTOR DEMO", "regimen_receptor_esperado": "601",
+                 "cp_receptor_esperado": "01000"}
+
+
+def _reglas_receptor(xml: str, **esperado) -> dict[str, ResultadoRegla]:
+    parseado = parsear_cfdi(xml)
+    resultados = validar(parseado, xml_texto=xml, rfc_receptor_esperado=RFC_RECEPTOR,
+                         rfcs_agencias_registradas=AGENCIAS_REGISTRADAS, uuids_existentes=SIN_UUIDS_PREVIOS,
+                         **{**RECEPTOR_DEMO, **esperado})
+    return {r.regla: r for r in resultados}
+
+
+def test_el_receptor_coincide_en_rfc_nombre_regimen_y_cp_sin_importar_mayusculas_ni_espacios() -> None:
+    # cfdv40.xsd, Receptor: Rfc, Nombre, RegimenFiscalReceptor y DomicilioFiscalReceptor.
+    assert _reglas_receptor(construir_cfdi())["RECEPTOR_ESPERADO"].aprobada
+    otro_espaciado = _reglas_receptor(construir_cfdi(), nombre_receptor_esperado="receptor   demo")
+    assert otro_espaciado["RECEPTOR_ESPERADO"].aprobada
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor", "fragmento"),
+    [
+        ("nombre_receptor_esperado", "OTRA EMPRESA", "Nombre 'Receptor Demo'"),
+        ("regimen_receptor_esperado", "603", "RegimenFiscalReceptor '601'"),
+        ("cp_receptor_esperado", "64000", "DomicilioFiscalReceptor '01000'"),
+    ],
+    ids=["nombre", "regimen", "codigo-postal"],
+)
+def test_a_nombre_de_otro_receptor_no_se_concilia_y_dice_por_que(campo: str, valor: str,
+                                                                 fragmento: str) -> None:
+    """Revisión del 25-nov: en 4.0 no basta el RFC; con el mismo RFC y otro nombre, régimen o CP, el CFDI
+    está a nombre de otro receptor."""
+    reglas = _reglas_receptor(construir_cfdi(), **{campo: valor})
+    solo_falla(reglas, "RECEPTOR_ESPERADO")
+    assert "otro receptor" in reglas["RECEPTOR_ESPERADO"].detalle
+    assert fragmento in reglas["RECEPTOR_ESPERADO"].detalle
+
+
+def test_el_parseo_extrae_metodo_y_forma_de_pago() -> None:
+    # catCFDI.xsd: c_MetodoPago = PUE, PPD; c_FormaPago incluye 99.
+    xml = (construir_cfdi().replace('MetodoPago="PUE"', 'MetodoPago="PPD"')
+           .replace('FormaPago="03"', 'FormaPago="99"'))
+    parseado = parsear_cfdi(xml)
+    assert (parseado.metodo_pago, parseado.forma_pago) == ("PPD", "99")
+
+
+def test_el_uuid_es_el_del_timbre_aunque_un_cfdi_relacionado_venga_antes() -> None:
+    """Revisión del 25-nov: cfdi:CfdiRelacionados va ANTES del Complemento y trae el UUID de OTRO CFDI
+    (p. ej. la factura que corrige una nota de crédito). El del comprobante es el de su timbre."""
+    relacionado = "FFFFFFFF-1111-4222-8333-444444444444"
+    xml = construir_cfdi().replace(
+        f'<cfdi:Emisor Rfc="{RFC_AGENCIA}"',
+        f'<cfdi:CfdiRelacionados TipoRelacion="01"><cfdi:CfdiRelacionado UUID="{relacionado}"/>'
+        f'</cfdi:CfdiRelacionados><cfdi:Emisor Rfc="{RFC_AGENCIA}"', 1)
+    assert xml.index(relacionado) < xml.index(UUID_VALIDO)
+
+    parseado = parsear_cfdi(xml)
+
+    assert parseado.uuid == UUID_VALIDO
+    assert parseado.relacionados == (("01", relacionado),)

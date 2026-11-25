@@ -20,10 +20,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from xml.etree import ElementTree as ET
-from zoneinfo import ZoneInfo
 
 # --------------------------------------------------------------------------- #
 # Constantes del estándar
@@ -38,12 +37,12 @@ NS_IMPLOCAL = "http://www.sat.gob.mx/implocal"
 NS: dict[str, str] = {"cfdi": NS_CFDI, "tfd": NS_TFD}
 
 VERSION_ESPERADA = "4.0"
-#: catCFDI.xsd, c_TipoDeComprobante = I, E, T, N, P. Una comisión se factura con un comprobante «I».
-TIPO_ESPERADO = "I"
+#: catCFDI.xsd, c_TipoDeComprobante = I, E, T, N, P. I ampara comisiones (líneas positivas del reporte) y
+#: E notas de crédito (líneas negativas: devoluciones o ajustes). P y T son válidos pero no amparan una
+#: comisión: quedan NO_CONCILIABLE con su motivo. N no es un comprobante de comisión: se rechaza.
+TIPOS_CONCILIABLES = frozenset({"I", "E"})
+TIPOS_NO_CONCILIABLES = frozenset({"P", "T"})
 
-#: Zona del calendario fiscal. Desde el 30-oct-2022 no tiene horario de verano
-#: (UTC-6 todo el año); la base de zonas (tzdata) lo sabe, así que no se fija a mano.
-ZONA_MEXICO = ZoneInfo("America/Mexico_City")
 MONEDA_ESPERADA = "MXN"
 DIGITOS_NO_CERTIFICADO = 20
 
@@ -59,11 +58,11 @@ RE_NO_CERTIFICADO = re.compile(r"^[0-9]{20}$")
 #: Identificadores de las reglas, en el orden en que se evalúan y se reportan.
 REGLAS: tuple[str, ...] = (
     "ESTRUCTURA_CFDI40",
-    "TIPO_INGRESO",
+    "TIPO_COMPROBANTE",
     "UUID_PRESENTE",
     "UUID_NO_DUPLICADO",
     "RFC_EMISOR_VALIDO",
-    "RFC_RECEPTOR_ESPERADO",
+    "RECEPTOR_ESPERADO",
     "EMISOR_REGISTRADO",
     "CONCEPTOS_CUADRAN",
     "TOTALES_COHERENTES",
@@ -111,6 +110,13 @@ class CfdiParseado:
     conceptos: int = 0
     suma_conceptos_centavos: int = 0
     descuento_conceptos_centavos: int = 0
+    receptor_nombre: str = ""
+    receptor_regimen: str = ""
+    receptor_cp: str = ""
+    metodo_pago: str = ""
+    forma_pago: str = ""
+    #: (TipoRelacion, UUID) de cada cfdi:CfdiRelacionado: NO son el UUID de este comprobante.
+    relacionados: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,26 +221,17 @@ def _opcional_centavos(elemento: ET.Element | None, nombre: str, *, campo: str) 
 
 
 def _a_fecha(valor: str) -> date:
-    """Día de emisión del CFDI en el calendario de México.
+    """Día de emisión: la parte de FECHA del atributo, tal cual.
 
-    El Anexo 20 pide la Fecha en hora local del lugar de expedición y SIN zona
-    ("2026-08-15T23:30:00"): ese día se toma tal cual. Si el documento sí declara
-    zona ("...Z" o "-05:00"), el instante se lleva a America/Mexico_City antes de
-    quedarse con el día: "2026-08-16T05:30:00Z" es el 15 a las 23:30 en México y
-    pertenece a la primera quincena, no a la segunda.
+    cfdv40.xsd, Fecha: «Se expresa en la forma AAAA-MM-DDThh:mm:ss y debe corresponder con la hora local donde
+    se expide el comprobante»; su patrón (tdCFDI.xsd t_FechaH) no admite zona. Es una fecha local INGENUA: no
+    se convierte a UTC ni se reinterpreta con la zona del centro del país (el comprobante puede expedirse en
+    Quintana Roo o en Baja California). Si un documento trae un sufijo de zona, igual decide la parte de
+    fecha.
     """
     texto = (valor or "").strip()
     if not texto:
         raise ErrorParseoCfdi("El atributo 'Fecha' viene vacío y es obligatorio.")
-    normalizada = texto[:-1] + "+00:00" if texto.endswith("Z") else texto
-    try:
-        momento = datetime.fromisoformat(normalizada)
-    except ValueError:
-        pass
-    else:
-        if momento.tzinfo is not None:
-            momento = momento.astimezone(ZONA_MEXICO)
-        return momento.date()
     try:
         return date.fromisoformat(texto[:10])
     except ValueError as exc:
@@ -268,9 +265,16 @@ def parsear_cfdi(xml_texto: str) -> CfdiParseado:
     if receptor is None:
         raise ErrorParseoCfdi("El comprobante no trae el nodo 'cfdi:Receptor'.")
 
+    # El UUID del comprobante es el de SU timbre (tfd:TimbreFiscalDigital, dentro de cfdi:Complemento). Los
+    # cfdi:CfdiRelacionado, que van ANTES en el documento, traen el UUID de OTROS comprobantes.
     # El timbre puede faltar (CFDI sin timbrar): se reporta como regla, no como error.
     timbre = _descendiente(raiz, "TimbreFiscalDigital")
     uuid = _atributo(timbre, "UUID") if timbre is not None else ""
+    relacionados = tuple(
+        (_atributo(grupo, "TipoRelacion"), _atributo(rel, "UUID").upper())
+        for grupo in raiz if _nombre_local(grupo.tag) == "CfdiRelacionados"
+        for rel in grupo if _nombre_local(rel.tag) == "CfdiRelacionado"
+    )
 
     # Impuestos del comprobante: nodo hijo DIRECTO (los de cada concepto viven más adentro). Sin él, 0.
     nodo_impuestos = _hijo(raiz, "Impuestos")
@@ -319,6 +323,12 @@ def parsear_cfdi(xml_texto: str) -> CfdiParseado:
         moneda=_atributo(raiz, "Moneda"),
         no_certificado=_atributo(raiz, "NoCertificado"),
         tipo_comprobante=_atributo(raiz, "TipoDeComprobante"),
+        receptor_nombre=_atributo(receptor, "Nombre"),
+        receptor_regimen=_atributo(receptor, "RegimenFiscalReceptor"),
+        receptor_cp=_atributo(receptor, "DomicilioFiscalReceptor"),
+        metodo_pago=_atributo(raiz, "MetodoPago"),
+        forma_pago=_atributo(raiz, "FormaPago"),
+        relacionados=relacionados,
         descuento_centavos=_opcional_centavos(raiz, "Descuento", campo="Descuento"),
         retenciones_centavos=retenciones_centavos,
         traslados_locales_centavos=traslados_locales,
@@ -410,6 +420,11 @@ def descuadres_del_cfdi(parseado: CfdiParseado) -> list[str]:
 # --------------------------------------------------------------------------- #
 
 
+def _normalizar_texto(texto: str | None) -> str:
+    """Mayúsculas y espacios colapsados: un nombre capturado con otro espaciado es el mismo receptor."""
+    return " ".join((texto or "").upper().split())
+
+
 def _pesos(centavos: int) -> str:
     """Formatea centavos como pesos para el detalle legible del hallazgo."""
     signo = "-" if centavos < 0 else ""
@@ -432,6 +447,9 @@ def validar(
     rfc_receptor_esperado: str,
     rfcs_agencias_registradas: set[str],
     uuids_existentes: set[str],
+    nombre_receptor_esperado: str | None = None,
+    regimen_receptor_esperado: str | None = None,
+    cp_receptor_esperado: str | None = None,
 ) -> list[ResultadoRegla]:
     """Evalúa TODAS las reglas fiscales y devuelve un resultado por cada una.
 
@@ -466,23 +484,25 @@ def validar(
         )
     )
 
-    # --- TIPO_INGRESO ------------------------------------------------------- #
-    # catCFDI.xsd, c_TipoDeComprobante = I, E, T, N, P. La comisión se factura con un comprobante «I»: un
-    # «E» (con importes positivos, como exige el XSD) se conciliaba como si fuera la factura.
+    # --- TIPO_COMPROBANTE --------------------------------------------------- #
+    # catCFDI.xsd, c_TipoDeComprobante = I, E, T, N, P. I y E se concilian (E contra las líneas NEGATIVAS);
+    # P y T son válidos pero quedan NO_CONCILIABLE (no es un rechazo); N o una clave ajena se rechaza.
     tipo = parseado.tipo_comprobante.strip().upper()
+    tipo_valido = tipo in TIPOS_CONCILIABLES | TIPOS_NO_CONCILIABLES
     resultados.append(
         ResultadoRegla(
-            regla="TIPO_INGRESO",
-            aprobada=tipo == TIPO_ESPERADO,
+            regla="TIPO_COMPROBANTE",
+            aprobada=tipo_valido,
             detalle=(
-                f"TipoDeComprobante={TIPO_ESPERADO}."
-                if tipo == TIPO_ESPERADO
-                else f"TipoDeComprobante='{tipo or '(ausente)'}': una comisión se factura con un "
-                f"comprobante de tipo '{TIPO_ESPERADO}'; los de tipo E, T, N o P no se concilian contra "
-                "la comisión devengada."
+                f"TipoDeComprobante={tipo}"
+                + ("." if tipo in TIPOS_CONCILIABLES else ": válido, pero no ampara una comisión.")
+                if tipo_valido
+                else f"TipoDeComprobante='{tipo or '(ausente)'}': no es un comprobante de comisión "
+                "(se concilian I y E; P y T se archivan como no conciliables)."
             ),
         )
     )
+    no_aplica = tipo in TIPOS_NO_CONCILIABLES
 
     # --- UUID_PRESENTE ------------------------------------------------------ #
     uuid = parseado.uuid.strip()
@@ -534,18 +554,29 @@ def validar(
         )
     )
 
-    # --- RFC_RECEPTOR_ESPERADO ---------------------------------------------- #
+    # --- RECEPTOR_ESPERADO -------------------------------------------------- #
+    # cfdv40.xsd, Receptor: Rfc, Nombre, RegimenFiscalReceptor y DomicilioFiscalReceptor (CP). En 4.0 los
+    # cuatro identifican al receptor: «a nombre de otro receptor» es causa de no conciliar, con motivo.
     rfc_receptor = parseado.rfc_receptor.strip()
-    receptor_correcto = rfc_receptor.upper() == rfc_receptor_esperado.strip().upper()
+    esperado = {
+        "Rfc": (rfc_receptor, rfc_receptor_esperado),
+        "Nombre": (parseado.receptor_nombre, nombre_receptor_esperado),
+        "RegimenFiscalReceptor": (parseado.receptor_regimen, regimen_receptor_esperado),
+        "DomicilioFiscalReceptor": (parseado.receptor_cp, cp_receptor_esperado),
+    }
+    distintos = [
+        f"{campo} '{encontrado or '(ausente)'}' en vez de '{debia}'"
+        for campo, (encontrado, debia) in esperado.items()
+        if debia is not None and _normalizar_texto(encontrado) != _normalizar_texto(debia)
+    ]
     resultados.append(
         ResultadoRegla(
-            regla="RFC_RECEPTOR_ESPERADO",
-            aprobada=receptor_correcto,
+            regla="RECEPTOR_ESPERADO",
+            aprobada=not distintos,
             detalle=(
                 f"El comprobante está emitido a {rfc_receptor_esperado}."
-                if receptor_correcto
-                else f"El CFDI está emitido a '{rfc_receptor or '(ausente)'}' y debía estar "
-                f"a nombre de '{rfc_receptor_esperado}'."
+                if not distintos
+                else "El CFDI está a nombre de otro receptor: " + "; ".join(distintos) + "."
             ),
         )
     )
@@ -596,9 +627,11 @@ def validar(
     resultados.append(
         ResultadoRegla(
             regla="MONEDA_MXN",
-            aprobada=moneda == MONEDA_ESPERADA,
+            aprobada=no_aplica or moneda == MONEDA_ESPERADA,
             detalle=(
-                "El comprobante está en pesos mexicanos."
+                f"No aplica al tipo {tipo} (no ampara una comisión)."
+                if no_aplica
+                else "El comprobante está en pesos mexicanos."
                 if moneda == MONEDA_ESPERADA
                 else f"La moneda es '{moneda or '(ausente)'}' y las comisiones se liquidan "
                 f"únicamente en {MONEDA_ESPERADA}."
@@ -611,9 +644,11 @@ def validar(
     resultados.append(
         ResultadoRegla(
             regla="IMPORTE_POSITIVO",
-            aprobada=positivo,
+            aprobada=no_aplica or positivo,
             detalle=(
-                f"Total del comprobante: {_pesos(parseado.total_centavos)}."
+                f"No aplica al tipo {tipo} (no ampara una comisión)."
+                if no_aplica
+                else f"Total del comprobante: {_pesos(parseado.total_centavos)}."
                 if positivo
                 else f"El Total es {_pesos(parseado.total_centavos)} y debe ser mayor a cero."
             ),
