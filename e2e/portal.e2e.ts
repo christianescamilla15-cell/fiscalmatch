@@ -64,8 +64,14 @@ function panel(page: Page, titulo: string): Locator {
   return page.locator('section').filter({ has: page.getByRole('heading', { name: titulo, exact: true }) })
 }
 
+/** El <dd> de la etiqueta EXACTA (por texto, sin expresiones construidas en tiempo de ejecución). */
 function dato(contenedor: Locator, etiqueta: string): Locator {
-  return contenedor.locator('dt', { hasText: new RegExp(`^${etiqueta}$`) }).locator('xpath=following-sibling::dd[1]')
+  return contenedor.locator(`xpath=.//dt[normalize-space(.)="${etiqueta}"]/following-sibling::dd[1]`)
+}
+
+/** El botón de una pista de acceso: lleva la etiqueta del rol y debajo el correo. */
+function pista(page: Page, rol: Rol): Locator {
+  return page.getByRole('button').filter({ has: page.getByText(MATRIZ.roles[rol].pista, { exact: true }) })
 }
 
 function tarjeta(page: Page, titulo: string): Locator {
@@ -110,7 +116,7 @@ const ESCENARIOS: Record<string, Implementacion> = {
   L01: async (page, info, e) => {
     await paso(page, info, e.id, 'pista de agencia', async () => {
       await page.goto('/')
-      await page.getByRole('button', { name: new RegExp(`^${MATRIZ.roles.AGENCIA.pista} `) }).click()
+      await pista(page, 'AGENCIA').click()
     })
     await paso(page, info, e.id, 'entra como agencia', async () => {
       await entrar(page)
@@ -174,7 +180,7 @@ const ESCENARIOS: Record<string, Implementacion> = {
     await paso(page, info, e.id, 'sin panel, exportación ni bitácora', async () => {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mis CFDIs de comision')
       await expect(page.getByRole('heading', { name: e.esperado.ausentes[0] })).toHaveCount(0)
-      await expect(page.getByRole('button', { name: new RegExp(e.esperado.ausentes[1]) })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: e.esperado.ausentes[1] })).toHaveCount(0)
       await expect(page.getByRole('button', { name: e.esperado.ausentes[2] })).toHaveCount(0)
     })
   },
@@ -182,7 +188,7 @@ const ESCENARIOS: Record<string, Implementacion> = {
   L07: async (page, info, e) => {
     await paso(page, info, e.id, 'pista de analista', async () => {
       await page.goto('/')
-      await page.getByRole('button', { name: new RegExp(`^${MATRIZ.roles.ANALISTA.pista} `) }).click()
+      await pista(page, 'ANALISTA').click()
     })
     await paso(page, info, e.id, 'entra como analista', async () => {
       await entrar(page)
