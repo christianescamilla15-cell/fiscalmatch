@@ -28,8 +28,8 @@ Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL · React 19 + Vite · TypeS
 
 C4 (contexto, contenedores y componentes), máquina de estados del CFDI y despliegue local en
 [`docs/arquitectura/README.md`](docs/arquitectura/README.md); decisiones en [`docs/adr/`](docs/adr/)
-(dinero en centavos y `Decimal`, estados por operación, quincena en hora de México, corridas que no reducen lo
-conciliado). El contrato de la API está versionado en [`docs/api/openapi.json`](docs/api/openapi.json).
+(dinero en centavos y `Decimal`, estados por operación, quincena con la fecha local del comprobante, corridas que no reducen lo
+conciliado, base de comparación). El contrato de la API está versionado en [`docs/api/openapi.json`](docs/api/openapi.json).
 
 ## Cómo ejecutar
 
@@ -55,9 +55,9 @@ cd ../frontend && npm ci && npm run build   # portal: tipos estrictos y build
 cd .. && make up && make seed && make e2e   # E2E del portal por rol con Playwright (Node 20+)
 ```
 
-La compuerta es **una prueba por regla de negocio**: [`docs/reglas.md`](docs/reglas.md) (121 reglas, incluidas
+La compuerta es **una prueba por regla de negocio**: [`docs/reglas.md`](docs/reglas.md) (143 reglas, incluidas
 las transiciones inválidas de la máquina de estados, el acceso por rol, las variantes del CFDI 4.0 del SAT, los
-invariantes entre corridas y las cifras de control por corrida). La paridad se mide contra un lote golden con
+invariantes entre corridas (orden, empates, cancelaciones, restauración) y las cifras de control por corrida). La paridad se mide contra un lote golden con
 oráculo independiente POR REGLA, cifras control y controles negativos (`backend/tests/golden/`); la integración
 corre contra PostgreSQL real (concurrencia con candados y migraciones desde el primer esquema), y la E2E recorre
 el portal como agencia y como analista desde una matriz rol × pantalla × función (`e2e/`).

@@ -1,6 +1,6 @@
 # ADR 0005 · Corridas por periodo que no reducen lo conciliado, y un reporte que concilia un solo comprobante
 
-- Estado: aceptada · Fecha: 2026-11-25
+- Estado: aceptada · Fecha: 2026-11-25 · Revisada el mismo día (segunda vuelta, al final)
 
 ## Contexto
 Cada corrida del motor era correcta por sí sola, pero la SEGUNDA podía deshacer lo que la primera ya había
@@ -44,3 +44,22 @@ control que dijeran, por corrida, si lo conciliado cuadraba contra ambos lados.
 - El orden de carga decide cuál de dos duplicados se concilia (el primero que llega); los conteos e importes
   del lote no cambian (prueba P3).
 - Bases anteriores al 25-nov necesitan su migración (RUNBOOK); sin ella la API no arranca y dice qué falta.
+
+## Revisión (segunda vuelta, 25-nov-2026)
+Una revisión de alguien con experiencia en conciliación de CFDIs ajustó la decisión:
+
+- **Conservar el par vigente si el CFDI sigue pudiendo amparar su línea** (vigente, misma agencia, periodo y
+  signo, sin una regla de elegibilidad que lo vete). Un cambio de TOLERANCIA ya no detiene la corrida: el par se
+  conserva. Sólo una REGLA que impide amparar (p. ej. el veto por método de pago encendido sobre un PPD) detiene
+  la corrida con 409 y la lista.
+- **Reducciones legítimas**: la cancelación ante el SAT (el CFDI deja de amparar y su línea vuelve a pendiente,
+  con motivo y rastro) y la baja decidida por una persona con nombre y motivo. La corrida las informa
+  (`reducciones_legitimas`, contra la foto de la corrida anterior) y no se detiene.
+- **Restaurar**: cada corrida guarda la foto de sus pares; `POST /api/periodos/{periodo}/restaurar` vuelve a los
+  de una corrida anterior (por id o por fecha), sin «des-cancelar» lo cancelado después.
+- **La decisión no depende del orden**: la carga ya no concilia; la corrida decide por conjuntos (rondas de mejor
+  pareja mutua). Dos CFDIs que compiten igual por una línea, o uno que cuadra igual con dos, van a revisión
+  manual (EMPATE): el motor nunca toma «el primero». Esto reemplaza «el primero que llega se queda la línea».
+- **Una línea no la amparan dos comprobantes** tampoco por aceptación manual: aceptar contra una línea ocupada es
+  409; al resolver un EMPATE el analista elige la línea.
+

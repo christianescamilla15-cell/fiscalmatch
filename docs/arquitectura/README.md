@@ -55,16 +55,16 @@ C4Component
   ContainerDb(bd, "Base de datos", "PostgreSQL 16")
   Container_Boundary(api, "API") {
     Component(auth, "routers_auth", "FastAPI", "POST /api/auth/login, GET /api/auth/yo; login fallido a bitácora")
-    Component(cfdi, "routers_cfdi", "FastAPI", "Carga (parsear → frontera por agencia → UUID único → validar → archivar → conciliar), listado, detalle y XML")
-    Component(oper, "routers_operacion", "FastAPI", "Cola de excepciones, resolución (409 si la transición es inválida), tablero, CSV, bitácora, carga de reportes y corrida por periodo; sólo ANALISTA/ADMIN")
+    Component(cfdi, "routers_cfdi", "FastAPI", "Carga (parsear → frontera por agencia → UUID único o sustituye a su previo → validar → archivar; NO concilia), listado, detalle y XML")
+    Component(oper, "routers_operacion", "FastAPI", "Cola, resolución (eligiendo línea), baja, cancelación ante el SAT, registro previo, tablero, CSV, bitácora, carga de reportes, corrida y restauración por periodo; sólo ANALISTA/ADMIN")
     Component(deps, "deps", "Python", "Identidad desde el JWT releída de la base, requiere_rol, frontera por agencia, registrar_auditoria")
     Component(seg, "seguridad", "hashlib · hmac", "PBKDF2-SHA256 para contraseñas y JWT HS256 firmado a mano (alg fijado por el servidor)")
     Component(val, "validacion", "xml.etree · Decimal · zoneinfo", "parsear_cfdi (fiel: descuento, retenciones, impuestos locales, conceptos), cuadres del comprobante y validar (13 reglas)")
-    Component(conc, "conciliacion", "Python puro + Session", "conciliar (umbral Decimal truncado; un reporte concilia un comprobante), planear_corrida, conciliar_cfdi (FOR UPDATE; no reduce lo conciliado), resolver_manual")
+    Component(conc, "conciliacion", "Python puro + Session", "Reglas (base BASE/NETO, IVA, banderas), elegibilidad, repartir por conjuntos (empate a revisión; I↔positivas, E↔negativas), planear_corrida (conserva pares vigentes), resolver, baja y cancelación")
     Component(rep, "reportes", "Python + Session", "cargar_reporte: cuadre líneas = encabezado, huella sha256 idempotente, conflictos")
-    Component(corr, "corridas", "Python puro + Session", "cifras_de_control (K1–K8) y conciliar_periodo: se detiene si reduciría lo conciliado; registra la corrida")
+    Component(corr, "corridas", "Python puro + Session", "cifras_de_control (K0–K8, misma base en los dos lados), conciliar_periodo (sólo una regla la detiene; informa reducciones legítimas), foto de pares y restaurar_corrida")
     Component(conf, "config + esquema", "pydantic-settings · inspect", "Revisión por ambiente (FM_AMBIENTE) y del esquema vivo al arrancar")
-    Component(modelo, "models + db", "SQLAlchemy 2", "Agencia, Usuario, Cfdi, Validacion, ReporteVenta, CargaReporteVenta, Conciliacion (con su regla), CorridaConciliacion, EventoAuditoria; importes BIGINT")
+    Component(modelo, "models + db", "SQLAlchemy 2", "Agencia, Usuario, Cfdi (+ CfdiRelacion), Validacion, ReporteVenta (líneas con clave), CargaReporteVenta, Conciliacion, CorridaConciliacion (+ ParCorrida), EventoAuditoria; importes BIGINT")
   }
   Rel(web, auth, "Inicia sesión")
   Rel(web, cfdi, "Carga y consulta")
@@ -87,24 +87,35 @@ C4Component
 
 ```mermaid
 stateDiagram-v2
-  [*] --> VALIDADO: carga · pasan las 13 reglas
+  [*] --> RECIBIDO: registro previo (metadatos, sin XML)
+  RECIBIDO --> VALIDADO: llega el original · mismo registro
+  [*] --> VALIDADO: carga · I o E, pasan las 13 reglas
+  [*] --> NO_CONCILIABLE: carga · P o T (válidos, no amparan comisión)
   [*] --> RECHAZADO: carga · falla alguna regla (se archiva con su desglose)
-  VALIDADO --> CONCILIADO: conciliar · MATCH
-  VALIDADO --> EN_EXCEPCION: conciliar · PARCIAL o NO_MATCH
-  EN_EXCEPCION --> CONCILIADO: resolver(aceptar) · MANUAL
+  VALIDADO --> CONCILIADO: corrida · MATCH (mejor pareja mutua)
+  VALIDADO --> EN_EXCEPCION: corrida · PARCIAL, NO_MATCH, EMPATE, IVA_DISTINTO, METODO_PAGO
+  EN_EXCEPCION --> CONCILIADO: resolver(aceptar) · MANUAL (puede elegir la línea)
   EN_EXCEPCION --> EN_EXCEPCION: resolver(no aceptar) · sigue en la cola
-  EN_EXCEPCION --> CONCILIADO: re-conciliar · llegó el reporte
-  CONCILIADO --> CONCILIADO: re-conciliar · sigue cuadrando (una aceptación manual no la toca el motor)
+  EN_EXCEPCION --> CONCILIADO: corrida · llegó o se liberó su línea
+  CONCILIADO --> CONCILIADO: corrida · el par vigente se conserva si aún puede amparar
+  CONCILIADO --> EN_EXCEPCION: baja · persona con nombre y motivo
+  VALIDADO --> CANCELADO: cancelación ante el SAT
+  CONCILIADO --> CANCELADO: cancelación ante el SAT · su línea vuelve a pendiente
+  EN_EXCEPCION --> CANCELADO: cancelación ante el SAT
+  RECIBIDO --> CANCELADO: cancelación ante el SAT
+  NO_CONCILIABLE --> CANCELADO: cancelación ante el SAT
   RECHAZADO --> [*]
+  CANCELADO --> [*]
 ```
 
-Re-conciliar NUNCA saca de CONCILIADO (invariante INV1, ADR 0005): si con las reglas vigentes un comprobante
-conciliado dejaría de cuadrar, `conciliar_cfdi` lanza `ReduceLoConciliado` y la corrida del periodo se detiene
-sin aplicar nada (DETENIDA, 409).
+La carga NO concilia: lo hace la corrida del periodo, por conjuntos, así que el resultado no depende del orden
+de llegada (ADR 0005). Ninguna REGLA saca de CONCILIADO a un comprobante que aún puede amparar su línea: si una
+regla nueva lo impide, la corrida se detiene sin aplicar nada (DETENIDA, 409). Las únicas reducciones son
+legítimas: la cancelación ante el SAT y la baja de una persona; la corrida las informa. Cada corrida guarda la
+foto de sus pares y se puede restaurar.
 
-Inválidas (prueba en `docs/reglas.md`, sección 6): conciliar un RECHAZADO o RECIBIDO, resolver algo que no
-esté EN_EXCEPCION (la API responde 409 sin cambios ni bitácora). RECIBIDO existe en el enum pero la carga
-dictamina en la misma transacción, así que nunca se persiste.
+Inválidas (prueba en `docs/reglas.md`, sección 6): resolver algo que no esté EN_EXCEPCION, dar de baja algo que
+no esté CONCILIADO, cancelar un RECHAZADO o un CANCELADO (la API responde 409 sin cambios ni bitácora).
 
 ## 5. Despliegue
 
