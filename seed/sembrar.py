@@ -51,6 +51,7 @@ from app.domain.models import (  # noqa: E402
     EstadoCfdi,
     EventoAuditoria,
     MetodoMatch,
+    ParCorrida,
     ReporteVenta,
     ResultadoMatch,
     Rol,
@@ -79,7 +80,8 @@ except ImportError as exc:  # pragma: no cover
     raise _faltante("la validación fiscal de `app.services.validacion`", exc) from exc
 
 try:
-    from app.services.conciliacion import conciliar_cfdi, resolver_manual  # noqa: E402
+    from app.services.conciliacion import ReglasConciliacion, resolver_manual  # noqa: E402
+    from app.services.corridas import conciliar_periodo  # noqa: E402
 except ImportError as exc:  # pragma: no cover
     raise _faltante("el motor de `app.services.conciliacion`", exc) from exc
 
@@ -199,10 +201,10 @@ PLAN: tuple[PlanCfdi, ...] = (
     PlanCfdi("R-RECHAZO-03", 3, "2026-07-P2", 87_900, None, defecto=DEFECTO_VERSION, serie="B"),
 )
 
-#: Contra qué importe del CFDI se calibra la comisión devengada del reporte de venta.
-#: `conciliar_cfdi()` compara el TOTAL del comprobante, así que ese es el primer intento;
-#: "subtotal" queda como red de seguridad por si el motor cambiara de criterio.
-BASES_DE_CALIBRACION: tuple[str, ...] = ("total", "subtotal")
+#: Contra qué importe del CFDI se calibra la comisión devengada del reporte de venta. Con la base por
+#: omisión (BASE, ADR 0006) el motor compara SubTotal − Descuento, así que ése es el primer intento;
+#: "total" queda para FM_BASE_CONCILIACION=NETO.
+BASES_DE_CALIBRACION: tuple[str, ...] = ("subtotal", "total")
 
 
 # ========================================================================================
@@ -247,8 +249,8 @@ def _avisar_contrato_periodo() -> None:
 
 def _limpiar(db) -> None:
     """Borra todo en orden seguro de llaves foráneas."""
-    for modelo in (EventoAuditoria, CorridaConciliacion, Conciliacion, Validacion, Cfdi, ReporteVenta,
-                   CargaReporteVenta, Usuario, Agencia):
+    for modelo in (EventoAuditoria, ParCorrida, CorridaConciliacion, Conciliacion, Validacion, Cfdi,
+                   ReporteVenta, CargaReporteVenta, Usuario, Agencia):
         db.query(modelo).delete(synchronize_session=False)
     db.commit()
     db.expire_all()
@@ -442,21 +444,17 @@ def _sembrar_reportes(db, agencias: list[Agencia], cfdis: dict[str, Cfdi], base:
 
 
 def _conciliar_todos(db, cfdis: dict[str, Cfdi], settings) -> None:
-    """Corre el motor real sobre cada CFDI validado. Los rechazados ni se tocan."""
-    for cfdi in cfdis.values():
-        if cfdi.estado is not EstadoCfdi.VALIDADO:
-            continue
-        conciliar_cfdi(
-            db,
-            cfdi,
-            tolerancia_centavos=settings.tolerancia_centavos,
-            tolerancia_porcentaje=settings.tolerancia_porcentaje,
-        )
+    """Corre la corrida REAL de cada periodo (la misma de `POST /api/periodos/{periodo}/conciliar`)."""
+    reglas = ReglasConciliacion.desde(settings)
+    for periodo in sorted({cfdi.periodo for cfdi in cfdis.values()}):
+        conciliar_periodo(db, periodo, reglas=reglas, actor="sembrar.py")
     db.flush()
 
 
 def _deshacer_conciliacion(db, cfdis: dict[str, Cfdi]) -> None:
     """Vuelve al punto posterior a la validación para reintentar con otra calibración."""
+    db.query(ParCorrida).delete(synchronize_session=False)
+    db.query(CorridaConciliacion).delete(synchronize_session=False)
     db.query(Conciliacion).delete(synchronize_session=False)
     db.query(ReporteVenta).delete(synchronize_session=False)
     db.query(CargaReporteVenta).delete(synchronize_session=False)

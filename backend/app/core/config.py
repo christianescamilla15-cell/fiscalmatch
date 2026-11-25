@@ -15,12 +15,15 @@ correo ni tiene agendas: no hay destinatarios que revisar.
 from __future__ import annotations
 
 import sys
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings
 from sqlalchemy.engine import make_url
 
 AMBIENTES = ("desarrollo", "pruebas", "produccion")
+#: BASE: SubTotal − Descuento del CFDI contra la comisión (por omisión). NETO: Total contra comisión neta.
+BASES_DE_CONCILIACION = ("BASE", "NETO")
 
 #: El portal de agencias corre en Vite durante el desarrollo (en compose llama por el mismo origen).
 ORIGENES_CORS = ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -44,12 +47,23 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480
 
-    # RFC de la empresa receptora de las facturas de comisión
+    # Receptor de las facturas de comisión: en CFDI 4.0 deben coincidir RFC, nombre, régimen y CP.
     rfc_receptor_esperado: str = "FMA240101AB1"
+    nombre_receptor_esperado: str = "FISCALMATCH SA DE CV"
+    regimen_receptor_esperado: str = "601"
+    cp_receptor_esperado: str = "06600"
 
     # Tolerancia de conciliación
     tolerancia_centavos: int = 100          # ±1.00 MXN absoluto
     tolerancia_porcentaje: float = 0.005    # ±0.5 %
+
+    # Base de comparación (ADR 0006) y tasa del IVA esperado sobre esa base.
+    base_conciliacion: str = "BASE"
+    tasa_iva: str = "0.16"
+
+    # Reglas de negocio detrás de bandera, APAGADAS por omisión.
+    #: Veta la relación si el comprobante no es PUE con forma de pago definida (PPD o forma 99).
+    regla_veto_metodo_pago: bool = False
 
     model_config = {"env_file": ".env", "env_prefix": "FM_", "extra": "ignore"}
 
@@ -81,8 +95,13 @@ def destinos(config: Settings) -> list[tuple[str, str]]:
         ("Base de datos", f"{motor} · host {host or '(archivo local)'} · base {base}"),
         ("Firma de tokens", f"{config.jwt_algorithm} · llave {estado_llave}"),
         ("Orígenes CORS", ", ".join(ORIGENES_CORS)),
-        ("RFC receptor esperado", config.rfc_receptor_esperado),
+        ("Receptor esperado", f"{config.rfc_receptor_esperado} · {config.nombre_receptor_esperado} · "
+                              f"régimen {config.regimen_receptor_esperado} · "
+                              f"CP {config.cp_receptor_esperado}"),
         ("Tolerancias", f"{config.tolerancia_centavos} centavos · {config.tolerancia_porcentaje}"),
+        ("Base de conciliación", f"{config.base_conciliacion} · IVA esperado {config.tasa_iva}"),
+        ("Banderas", "veto por método de pago "
+                     + ("ENCENDIDA" if config.regla_veto_metodo_pago else "apagada")),
         ("Correo y agendas", "no tiene: FiscalMatch no envía correo ni corre tareas programadas"),
     ]
 
@@ -93,6 +112,14 @@ def revisar_configuracion(config: Settings) -> list[str]:
         return [f"FM_AMBIENTE='{config.ambiente}' no es uno de {', '.join(AMBIENTES)}."]
     motor, host, base = _base(config)
     problemas = []
+    if config.base_conciliacion not in BASES_DE_CONCILIACION:
+        problemas.append(f"FM_BASE_CONCILIACION='{config.base_conciliacion}' no es BASE ni NETO.")
+    try:
+        tasa = Decimal(config.tasa_iva)
+        if not Decimal(0) <= tasa < Decimal(1):
+            problemas.append(f"FM_TASA_IVA={config.tasa_iva} debe estar entre 0 y 1.")
+    except InvalidOperation:
+        problemas.append(f"FM_TASA_IVA='{config.tasa_iva}' no es un número decimal.")
     if config.ambiente == "produccion":
         if config.jwt_secret in LLAVES_CONOCIDAS:
             problemas.append("FM_JWT_SECRET es un valor público del repositorio: cualquiera podría "

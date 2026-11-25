@@ -39,14 +39,34 @@ make seed             # después de E01, para volver a los datos que esperan los
 
 ## Operar un periodo
 
+La carga de un CFDI lo valida y lo archiva (VALIDADO, o NO_CONCILIABLE si es P o T); **no lo concilia**. La
+conciliación la hace la corrida del periodo, que decide por conjuntos: el resultado no depende del orden de carga.
+
 1. El sistema de ventas manda el reporte del periodo: `POST /api/reportes-venta` (analista o administrador) con
-   `periodo`, `total_declarado_centavos`, `lineas_declaradas` y una línea por agencia. Si las líneas no suman
-   el encabezado responde 422 y no carga nada; si contradice una comisión ya cargada, 409. Recargar el mismo
-   contenido responde 200 con la carga original.
-2. `POST /api/periodos/{periodo}/conciliar` re-concilia el periodo y registra sus cifras de control
-   (`GET /api/corridas?periodo=...`). Si `cuadra` es falso, `descuadres` dice cuál cuadre falló (K1–K8 en
-   `docs/reglas.md`). Si responde **409 (DETENIDA)**, las tolerancias vigentes sacarían de CONCILIADO a los
-   comprobantes listados en `detalle`: no se aplicó nada; revisar las tolerancias antes de repetir.
+   `periodo`, `total_declarado_centavos`, `lineas_declaradas` y sus líneas (comisiones positivas, devoluciones o
+   ajustes NEGATIVOS, líneas en cero; cada una con su `clave`). Si no cuadra con el encabezado, 422 sin cargar
+   nada; si una clave ya existe en el periodo, 409. Recargar el mismo contenido responde 200 con la carga original.
+2. `POST /api/periodos/{periodo}/conciliar` concilia y registra las cifras de control (`GET /api/corridas`). Si
+   `cuadra` es falso, `descuadres` dice qué cuadre falló (K0–K8 en `docs/reglas.md`). `reducciones_legitimas`
+   lista lo que dejó de estar conciliado por una cancelación o una baja. Si responde **409 (DETENIDA)**, una
+   REGLA (p. ej. el veto por método de pago recién encendido) sacaría de CONCILIADO a los comprobantes de
+   `detalle`: no se aplicó nada; revisar la bandera antes de repetir. Un cambio de tolerancia NO la detiene: los
+   pares vigentes se conservan.
+3. En la cola, un EMPATE (2+ líneas iguales o 2+ CFDIs por la misma línea) lo decide el analista:
+   `POST /api/conciliaciones/{id}/resolver` con `aceptar: true` y la `reporte_id` elegida (409 si ya la ampara otro).
+4. Cancelación ante el SAT (con el acuse o la consulta de estatus): `POST /api/cfdis/{id}/cancelar` con su
+   `motivo`. El CFDI deja de amparar y su línea vuelve a pendiente; queda en la bitácora.
+5. Baja decidida por una persona: `POST /api/conciliaciones/{id}/baja` con su `motivo`; queda su nombre.
+6. Volver atrás: `POST /api/periodos/{periodo}/restaurar` con `corrida_id` (o `hasta`, una fecha) y `motivo`.
+   Lo cancelado después no se restaura y se informa en `detalle`.
+7. Registro previo desde los metadatos del SAT (aún sin XML): `POST /api/cfdis/previos`. Cuando el agente sube el
+   original, lo sustituye en el MISMO registro (200) y conserva su bitácora, su cancelación y sus relaciones.
+
+Banderas de la conciliación (`FM_`): `BASE_CONCILIACION` = `BASE` (por omisión: SubTotal − Descuento contra la
+comisión, con el IVA verificado aparte contra `TASA_IVA`) o `NETO` (Total contra comisión neta; ADR 0006);
+`REGLA_VETO_METODO_PAGO` (apagada) veta la relación si no es PUE con forma de pago definida. El receptor esperado
+se configura completo: `RFC_RECEPTOR_ESPERADO`, `NOMBRE_RECEPTOR_ESPERADO`, `REGIMEN_RECEPTOR_ESPERADO` y
+`CP_RECEPTOR_ESPERADO`. `python -m app.core.config` las lista.
 
 ## Cambiar de versión
 
@@ -72,16 +92,50 @@ make seed             # después de E01, para volver a los datos que esperan los
    Si el `UPDATE` choca con la llave única, había dos CFDIs con el mismo UUID en distinta capitalización:
    es un duplicado real que hay que revisar a mano antes de repetir.
 
-   Para pasar una base anterior al 25-nov-2026 (la conciliación guarda la regla que la decidió; las tablas
-   nuevas de cargas de reporte y de corridas las crea `create_all` al arrancar):
+   Para pasar una base anterior al 25-nov-2026 (la conciliación guarda su regla y la base comparada; el CFDI
+   guarda tipo, descuento, retenciones, método y forma de pago; estados NO_CONCILIABLE y CANCELADO; varias
+   líneas por agencia y periodo, con su clave y su carga). Las tablas nuevas de relaciones, corridas y fotos de
+   pares las crea `create_all` al arrancar:
 
    ```bash
    docker compose exec -T db psql -U fiscalmatch -d fiscalmatch <<'SQL'
    BEGIN;
-   ALTER TABLE conciliaciones ADD COLUMN IF NOT EXISTS regla VARCHAR(40) NOT NULL DEFAULT '';
+   ALTER TABLE conciliaciones ADD COLUMN IF NOT EXISTS regla VARCHAR(40) NOT NULL DEFAULT '',
+                              ADD COLUMN IF NOT EXISTS monto_comparado_centavos BIGINT NOT NULL DEFAULT '0',
+                              ADD COLUMN IF NOT EXISTS base_comparacion VARCHAR(10) NOT NULL DEFAULT '';
+   ALTER TYPE estadocfdi ADD VALUE IF NOT EXISTS 'NO_CONCILIABLE';
+   ALTER TYPE estadocfdi ADD VALUE IF NOT EXISTS 'CANCELADO';
+   ALTER TABLE cfdis ADD COLUMN IF NOT EXISTS tipo_comprobante VARCHAR(1) NOT NULL DEFAULT 'I',
+                     ADD COLUMN IF NOT EXISTS descuento_centavos BIGINT NOT NULL DEFAULT '0',
+                     ADD COLUMN IF NOT EXISTS retenciones_centavos BIGINT NOT NULL DEFAULT '0',
+                     ADD COLUMN IF NOT EXISTS metodo_pago VARCHAR(3) NOT NULL DEFAULT '',
+                     ADD COLUMN IF NOT EXISTS forma_pago VARCHAR(2) NOT NULL DEFAULT '',
+                     ADD COLUMN IF NOT EXISTS origen VARCHAR(10) NOT NULL DEFAULT 'XML',
+                     ADD COLUMN IF NOT EXISTS motivo_estado VARCHAR(300) NOT NULL DEFAULT '';
+   CREATE TABLE IF NOT EXISTS cargas_reporte_venta (
+       id SERIAL PRIMARY KEY,
+       periodo VARCHAR(10) NOT NULL,
+       referencia VARCHAR(60) NOT NULL,
+       huella VARCHAR(64) NOT NULL CONSTRAINT cargas_reporte_venta_huella_key UNIQUE,
+       lineas_declaradas INTEGER NOT NULL,
+       total_declarado_centavos BIGINT NOT NULL,
+       cargada_por VARCHAR(200) NOT NULL,
+       cargada_en TIMESTAMP WITH TIME ZONE NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS ix_cargas_reporte_venta_periodo ON cargas_reporte_venta (periodo);
+   ALTER TABLE reportes_venta DROP CONSTRAINT IF EXISTS uq_periodo_agencia;
+   ALTER TABLE reportes_venta ADD COLUMN IF NOT EXISTS clave VARCHAR(80),
+                              ADD COLUMN IF NOT EXISTS carga_id INTEGER
+                                  CONSTRAINT reportes_venta_carga_id_fkey REFERENCES cargas_reporte_venta (id);
+   UPDATE reportes_venta SET clave = rfc_agencia || '#1' WHERE clave IS NULL;
+   ALTER TABLE reportes_venta ALTER COLUMN clave SET NOT NULL;
+   ALTER TABLE reportes_venta ADD CONSTRAINT uq_periodo_clave UNIQUE (periodo, clave);
    COMMIT;
    SQL
    ```
+
+   Las líneas anteriores (una por agencia y periodo) reciben la clave `RFC#1`, la misma que deriva el cargador.
+   Sin esta migración la API no arranca: `EsquemaDesactualizado` dice qué columna o qué valor del ENUM falta.
 
    Las migraciones se aplican en orden y son las que prueba `backend/tests/test_esquema_postgres.py`: parte del
    esquema del 19-nov-2026, aplica los bloques `SQL` de esta sección tal cual y exige que el resultado, después
@@ -104,7 +158,7 @@ make seed             # después de E01, para volver a los datos que esperan los
 | `api` no arranca: `EsquemaDesactualizado: ... falta la columna ...` | La base es de una versión anterior y no se le aplicó su migración | Aplicar los bloques SQL de «Cambiar de versión» en orden y volver a `make up` |
 | `api` reinicia en bucle con `connection refused` | La base aún no acepta conexiones o `FM_DATABASE_URL` apunta mal | `docker compose logs db api`; el `depends_on: service_healthy` espera a `pg_isready` |
 | Carga de un CFDI grande responde 500 `NumericValueOutOfRange` | Base creada antes del cambio a BIGINT | Aplicar la migración de «Cambiar de versión» |
-| Un CFDI cae en la quincena «equivocada» | Fecha con zona (UTC) cerca de medianoche | Esperado: se convierte a hora de México (ADR 0004); revisar la Fecha del XML |
+| Un CFDI cae en la quincena «equivocada» | La Fecha es hora LOCAL del lugar de expedición | Esperado: decide la parte de fecha, sin reinterpretar zonas (ADR 0004); revisar la Fecha del XML |
 | `409` al cargar | El UUID ya existe (también en otra capitalización) | Esperado: reenvío idempotente; un CFDI corregido lleva UUID nuevo |
 | `409` al resolver | El CFDI ya no está EN_EXCEPCION | Esperado (ADR 0003); refrescar la cola |
 | `make seed` falla con `No module named app.seed` | Makefile anterior al 20-nov-2026 | Actualizar: ahora monta `seed/` en la imagen de la API |

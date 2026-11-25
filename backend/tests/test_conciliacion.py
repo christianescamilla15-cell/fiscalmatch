@@ -125,15 +125,14 @@ def test_rfc_distinto_no_matchea():
 
 
 def test_varios_candidatos_toma_el_mas_cercano():
-    """Caso defensivo: se elige el de menor diferencia absoluta y se dice en el motivo."""
+    """Una agencia puede tener varias líneas en el periodo: se elige la de menor diferencia absoluta."""
     candidatos = [_candidato(11, 500_000), _candidato(12, 505_000)]
     veredicto = _conciliar(504_000, candidatos)
 
     assert veredicto.reporte_id == 12                # |−1,000| < |4,000|
     assert veredicto.diferencia_centavos == -1_000
     assert veredicto.resultado is ResultadoMatch.MATCH   # umbral = 0.5 % de 505,000 = 2,525
-    assert "más cercano" in veredicto.motivo
-    assert "2 reportes" in veredicto.motivo
+    assert "línea 12" in veredicto.motivo
 
 
 def test_diferencia_negativa_conserva_el_signo():
@@ -190,3 +189,43 @@ def test_entre_varios_reportes_se_prefiere_el_libre():
 def test_cada_veredicto_declara_la_regla_que_lo_decidio(total, comision, regla):
     candidatos = [] if comision is None else [_candidato(1, comision)]
     assert _conciliar(total, candidatos).regla is regla
+
+
+# --------------------------------------------------------------------------- #
+# C11: empate → revisión manual · signo: I con líneas positivas, E con negativas
+# --------------------------------------------------------------------------- #
+
+
+def test_un_cfdi_que_cuadra_igual_con_dos_lineas_va_a_revision_y_no_toma_la_primera():
+    """Revisión del 25-nov: con 2+ líneas a la misma distancia el motor no elige: EMPATE, sin línea."""
+    candidatos = [_candidato(21, 1_160_000), _candidato(22, 1_160_000)]
+
+    veredicto = _conciliar(1_160_000, candidatos)
+
+    assert (veredicto.resultado, veredicto.regla) == (ResultadoMatch.PARCIAL, ReglaConciliacion.EMPATE)
+    assert veredicto.reporte_id is None
+    assert "21" in veredicto.motivo and "22" in veredicto.motivo
+
+
+def test_el_empate_fuera_de_tolerancia_tampoco_elige_linea():
+    veredicto = _conciliar(1_000_000, [_candidato(31, 1_100_000), _candidato(32, 900_000)])
+    assert (veredicto.regla, veredicto.reporte_id) == (ReglaConciliacion.FUERA_DE_TOLERANCIA, None)
+    assert "misma distancia" in veredicto.motivo
+
+
+@pytest.mark.parametrize(
+    ("tipo", "comision", "regla"),
+    [
+        ("I", 1_160_000, ReglaConciliacion.EXACTA),        # ingreso ↔ comisión (positiva)
+        ("I", -1_160_000, ReglaConciliacion.SIN_REPORTE),  # un I nunca ampara una devolución
+        ("E", -1_160_000, ReglaConciliacion.EXACTA),       # nota de crédito ↔ devolución o ajuste (negativa)
+        ("E", 1_160_000, ReglaConciliacion.SIN_REPORTE),   # una E nunca ampara una comisión
+        ("I", 0, ReglaConciliacion.SIN_REPORTE),           # una línea en cero no la ampara nada
+    ],
+)
+def test_el_tipo_decide_el_signo_de_la_linea_que_ampara(tipo, comision, regla):
+    """Revisión del 25-nov: I ampara ventas; E ampara las líneas NEGATIVAS; nunca se cruzan."""
+    veredicto = conciliar(1_160_000, PERIODO, RFC, [_candidato(41, comision)],
+                          tolerancia_centavos=TOL_CENTAVOS,
+                          tolerancia_porcentaje=TOL_PORCENTAJE, tipo=tipo)
+    assert veredicto.regla is regla

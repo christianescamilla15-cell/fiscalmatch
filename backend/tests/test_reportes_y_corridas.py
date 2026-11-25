@@ -19,7 +19,13 @@ from app.domain.models import (
     MetodoMatch,
     ReporteVenta,
 )
-from app.services.conciliacion import CandidatoReporte, CfdiEnCorrida, planear_corrida, resolver_manual
+from app.services.conciliacion import (
+    CandidatoReporte,
+    CfdiEnCorrida,
+    ReglasConciliacion,
+    planear_corrida,
+    resolver_manual,
+)
 from app.services.corridas import APLICADA, DETENIDA, cifras_del_periodo, conciliar_periodo
 from app.services.reportes import (
     LineaReporte,
@@ -29,7 +35,7 @@ from app.services.reportes import (
     cargar_reporte,
 )
 
-from apoyo import RFC_ALFA, RFC_BETA, cargar, total_de, xml_cfdi
+from apoyo import RFC_ALFA, RFC_BETA, cargar, xml_cfdi
 
 E = EstadoCfdi
 P = "2026-09-P1"
@@ -72,11 +78,13 @@ def test_un_reporte_que_cuadra_se_guarda_con_su_encabezado(bd) -> None:
     [
         (_reporte((RFC_ALFA, 1_160_000), (RFC_BETA, 580_000), total=1_740_001), "suman 1740000"),
         (_reporte((RFC_ALFA, 1_160_000), n=2), "Llegaron 1 línea(s)"),          # archivo truncado
-        (_reporte((RFC_ALFA, 1_160_000), (RFC_ALFA, 1_160_000)), "más de una línea"),
-        (_reporte((RFC_ALFA, -1)), "negativa"),
+        (ReporteDeclarado(periodo=P, total_declarado_centavos=2, lineas_declaradas=2,
+                          lineas=(LineaReporte(RFC_ALFA, 1, clave="L1"),
+                                  LineaReporte(RFC_BETA, 1, clave="L1"))),
+         "repetida"),
         (_reporte((RFC_ALFA, 1_160_000), periodo="2026-13-P1"), "AAAA-MM-P1"),
     ],
-    ids=["suma-distinta-del-total", "lineas-faltantes", "agencia-repetida", "comision-negativa",
+    ids=["suma-distinta-del-total", "lineas-faltantes", "clave-repetida",
          "periodo-malformado"],
 )
 def test_un_reporte_que_no_cuadra_se_rechaza_completo(bd, reporte, fragmento) -> None:
@@ -86,6 +94,24 @@ def test_un_reporte_que_no_cuadra_se_rechaza_completo(bd, reporte, fragmento) ->
     assert any(fragmento in d for d in error.value.descuadres), error.value.descuadres
     bd.rollback()
     assert (_conteo(bd, ReporteVenta), _conteo(bd, CargaReporteVenta)) == (0, 0)
+
+
+def test_una_agencia_puede_tener_comision_devolucion_negativa_y_linea_en_cero(bd) -> None:
+    """Revisión del 25-nov: la nota de crédito (E) ampara las líneas NEGATIVAS (devoluciones o ajustes); una
+    agencia puede tener varias líneas en el periodo, cada una con su clave. Antes se rechazaba el reporte
+    («Agencia con más de una línea», «Comisión negativa»)."""
+    reporte = ReporteDeclarado(
+        periodo=P, referencia="RV-NC", total_declarado_centavos=1_000_000 - 50_000, lineas_declaradas=3,
+        lineas=(LineaReporte(RFC_ALFA, 1_000_000, clave="V-1"), LineaReporte(RFC_ALFA, -50_000, clave="D-1"),
+                LineaReporte(RFC_ALFA, 0)),
+    )
+
+    resultado = cargar_reporte(bd, reporte, actor="analista")
+    bd.commit()
+
+    assert resultado.nueva
+    lineas = {r.clave: r.comision_centavos for r in bd.scalars(select(ReporteVenta))}
+    assert lineas == {"V-1": 1_000_000, "D-1": -50_000, f"{RFC_ALFA}#3": 0}
 
 
 def test_recargar_el_mismo_reporte_no_duplica_nada(bd) -> None:
@@ -128,9 +154,11 @@ def test_dos_reportes_complementarios_del_periodo_cuadran_contra_lo_que_declarar
 # --------------------------------------------------------------------------- #
 
 
-def _cargar_cfdis(cliente, escenario) -> dict[str, dict]:
-    """Alfa y Beta suben un CFDI cada una ANTES de que exista el reporte (NO_MATCH), y Alfa uno rechazado."""
-    alfa = cargar(cliente, escenario.como("alfa"), xml_cfdi(rfc_emisor=RFC_ALFA, subtotal_centavos=SUB_ALFA))
+def _cargar_cfdis(cliente, escenario, **variante) -> dict[str, dict]:
+    """Alfa y Beta suben un CFDI cada una ANTES de que exista el reporte, y Alfa uno rechazado. La carga ya
+    no concilia: quedan VALIDADOS (pendientes de la corrida del periodo)."""
+    alfa = cargar(cliente, escenario.como("alfa"), xml_cfdi(rfc_emisor=RFC_ALFA, subtotal_centavos=SUB_ALFA,
+                                                           **variante))
     beta = cargar(cliente, escenario.como("beta"), xml_cfdi(rfc_emisor=RFC_BETA, subtotal_centavos=SUB_BETA))
     rechazado = cargar(cliente, escenario.como("alfa"), xml_cfdi(rfc_emisor=RFC_ALFA, moneda="USD"))
     assert [r.status_code for r in (alfa, beta, rechazado)] == [201, 201, 422]
@@ -146,10 +174,10 @@ def _estado(bd, uuid: str) -> tuple:
 
 def test_la_corrida_concilia_lo_que_esperaba_su_reporte_y_sus_cifras_cuadran(cliente, bd, escenario) -> None:
     cfdis = _cargar_cfdis(cliente, escenario)
-    assert {c["resultado"] for c in cfdis.values()} == {"NO_MATCH"}
+    assert {(c["estado"], c["resultado"]) for c in cfdis.values()} == {("VALIDADO", None)}
     desviacion_beta = 50_000                                             # $500.00 fuera de tolerancia
-    cargar_reporte(bd, _reporte((RFC_ALFA, total_de(SUB_ALFA)),
-                                (RFC_BETA, total_de(SUB_BETA) - desviacion_beta)), actor="analista")
+    cargar_reporte(bd, _reporte((RFC_ALFA, SUB_ALFA),
+                                (RFC_BETA, SUB_BETA - desviacion_beta)), actor="analista")
 
     corrida = conciliar_periodo(bd, P, actor="analista@prueba.dev", **TOL)
     bd.commit()
@@ -162,34 +190,37 @@ def test_la_corrida_concilia_lo_que_esperaba_su_reporte_y_sus_cifras_cuadran(cli
     assert (corrida.cargados, corrida.rechazados, corrida.recibidos) == (3, 1, 2)
     assert (corrida.conciliados, corrida.excepciones, corrida.pendientes) == (1, 1, 0)
     importes = (corrida.importe_conciliado_cfdi_centavos, corrida.importe_conciliado_reporte_centavos)
-    assert importes == (total_de(SUB_ALFA), total_de(SUB_ALFA))
+    assert importes == (SUB_ALFA, SUB_ALFA)
     assert corrida.total_reportado_centavos == corrida.total_declarado_centavos == (
-        total_de(SUB_ALFA) + total_de(SUB_BETA) - desviacion_beta)
+        SUB_ALFA + SUB_BETA - desviacion_beta)
 
 
-def test_con_reglas_mas_estrictas_la_corrida_se_detiene_y_no_suelta_resultados(cliente, bd,
-                                                                                escenario) -> None:
-    """INV1 en la corrida: con tolerancia cero el CFDI conciliado por $0.50 de diferencia saldría de
-    CONCILIADO; la corrida queda DETENIDA, lo dice y no cambia nada."""
-    cfdis = _cargar_cfdis(cliente, escenario)
-    cargar_reporte(bd, _reporte((RFC_ALFA, total_de(SUB_ALFA) - 50)), actor="analista")
+def test_una_regla_nueva_que_impide_amparar_detiene_la_corrida_y_no_suelta_resultados(cliente, bd,
+                                                                                       escenario) -> None:
+    """INV6: con la regla de método de pago encendida, el PPD ya conciliado no puede amparar su línea: la
+    corrida queda DETENIDA, lo dice y no cambia nada (una tolerancia más estricta, en cambio, lo conserva)."""
+    cfdis = _cargar_cfdis(cliente, escenario, metodo_pago="PPD", forma_pago="99")
+    cargar_reporte(bd, _reporte((RFC_ALFA, SUB_ALFA - 50)), actor="analista")
     conciliar_periodo(bd, P, actor="analista", **TOL)
     bd.commit()
     antes = _estado(bd, cfdis["alfa"]["uuid"])
     assert antes[:3] == (E.CONCILIADO, "MATCH", "EN_TOLERANCIA")
 
-    corrida = conciliar_periodo(bd, P, actor="analista", **ESTRICTA)
+    conservada = conciliar_periodo(bd, P, actor="analista", **ESTRICTA)
+    detenida = conciliar_periodo(bd, P, actor="analista",
+                                 reglas=ReglasConciliacion(**TOL, veto_metodo_pago=True))
     bd.commit()
 
-    assert corrida.estado == DETENIDA
-    assert cfdis["alfa"]["uuid"] in corrida.detalle and "FUERA_DE_TOLERANCIA" in corrida.detalle
+    assert conservada.estado == APLICADA and conservada.conciliados == 1
+    assert detenida.estado == DETENIDA
+    assert cfdis["alfa"]["uuid"] in detenida.detalle and "PPD" in detenida.detalle
     assert _estado(bd, cfdis["alfa"]["uuid"]) == antes
-    assert corrida.conciliados == 1                                     # las cifras del periodo como estaba
+    assert detenida.conciliados == 1                                    # las cifras del periodo como estaba
 
 
 def test_reprocesar_el_periodo_sin_cambios_da_las_mismas_cifras_y_no_duplica(cliente, bd, escenario) -> None:
     cfdis = _cargar_cfdis(cliente, escenario)
-    cargar_reporte(bd, _reporte((RFC_ALFA, total_de(SUB_ALFA)), (RFC_BETA, total_de(SUB_BETA))), actor="a")
+    cargar_reporte(bd, _reporte((RFC_ALFA, SUB_ALFA), (RFC_BETA, SUB_BETA)), actor="a")
     primera = conciliar_periodo(bd, P, actor="analista", **TOL)
     bd.commit()
     foto = {uuid: _estado(bd, c["uuid"]) for uuid, c in cfdis.items()}
@@ -207,7 +238,7 @@ def test_reprocesar_el_periodo_sin_cambios_da_las_mismas_cifras_y_no_duplica(cli
 
 def test_la_corrida_conserva_las_aceptaciones_manuales(cliente, bd, escenario) -> None:
     cfdis = _cargar_cfdis(cliente, escenario)
-    cargar_reporte(bd, _reporte((RFC_BETA, total_de(SUB_BETA) - 50_000)), actor="a")
+    cargar_reporte(bd, _reporte((RFC_BETA, SUB_BETA - 50_000)), actor="a")
     conciliar_periodo(bd, P, actor="analista", **TOL)
     conciliacion = bd.scalars(select(Cfdi).where(Cfdi.uuid == cfdis["beta"]["uuid"])).one().conciliacion
     resolver_manual(bd, conciliacion, usuario_id=escenario.usuarios["analista"].id, nota="autorizado",
@@ -231,18 +262,17 @@ def test_la_corrida_de_un_periodo_vacio_cuadra_en_cero(bd) -> None:
 
 
 def test_el_que_ya_esta_conciliado_conserva_su_reporte_aunque_un_pendiente_anterior_tambien_cuadre() -> None:
-    """Plan puro: el turno lo da el estado (CONCILIADO primero), no el id; si no, re-procesar le quitaba el
-    reporte al conciliado y se lo daba al pendiente más antiguo."""
-    pendiente = CfdiEnCorrida(1, "U-PENDIENTE", P, RFC_ALFA, 1_160_000, E.EN_EXCEPCION)
+    """Plan puro: el par vigente se conserva (no se re-decide) y el pendiente de menor id no se lo quita."""
+    pendiente = CfdiEnCorrida(1, "U-PENDIENTE", P, RFC_ALFA, 1_160_000, E.EN_EXCEPCION,
+                              base_centavos=1_000_000, impuestos_centavos=160_000)
     conciliado = CfdiEnCorrida(2, "U-CONCILIADO", P, RFC_ALFA, 1_160_000, E.CONCILIADO,
-                               MetodoMatch.AUTOMATICO, 7)
+                               MetodoMatch.AUTOMATICO, 7, base_centavos=1_000_000, impuestos_centavos=160_000)
 
-    plan = planear_corrida([pendiente, conciliado], [CandidatoReporte(7, P, RFC_ALFA, 1_160_000)], **TOL)
+    plan = planear_corrida([pendiente, conciliado], [CandidatoReporte(7, P, RFC_ALFA, 1_000_000)], **TOL)
 
     decisiones = {c.uuid: (v.resultado.value, v.regla.value) for c, v in plan.decisiones}
-    assert decisiones == {"U-CONCILIADO": ("MATCH", "EXACTA"),
-                          "U-PENDIENTE": ("PARCIAL", "REPORTE_YA_CONCILIADO")}
-    assert plan.perdidos == []
+    assert decisiones == {"U-PENDIENTE": ("PARCIAL", "REPORTE_YA_CONCILIADO")}
+    assert [c.uuid for c in plan.conservados] == ["U-CONCILIADO"] and plan.perdidos == []
 
 
 # --------------------------------------------------------------------------- #
@@ -260,7 +290,7 @@ def _cuerpo(*lineas: tuple[str, int], total: int | None = None, referencia: str 
 def test_reporte_y_corrida_por_la_api(cliente, bd, escenario, monkeypatch) -> None:
     analista, agencia = escenario.como("analista"), escenario.como("alfa")
     cfdis = _cargar_cfdis(cliente, escenario)
-    cuerpo = _cuerpo((RFC_ALFA, total_de(SUB_ALFA) - 50), (RFC_BETA, total_de(SUB_BETA)))
+    cuerpo = _cuerpo((RFC_ALFA, SUB_ALFA - 50), (RFC_BETA, SUB_BETA))
 
     assert cliente.post("/api/reportes-venta", json=cuerpo, headers=agencia).status_code == 403
     nuevo = cliente.post("/api/reportes-venta", json=cuerpo, headers=analista)
@@ -281,15 +311,23 @@ def test_reporte_y_corrida_por_la_api(cliente, bd, escenario, monkeypatch) -> No
     cifras = aplicada.json()
     assert (cifras["estado"], cifras["conciliados"], cifras["cuadra"]) == (APLICADA, 2, True)
 
-    # Con las tolerancias en cero la corrida se detiene: 409, sin cambios, y queda registrada.
+    # Con las tolerancias en cero los pares vigentes se CONSERVAN (no es una reducción): 200.
     configuracion = get_settings()
     monkeypatch.setattr(configuracion, "tolerancia_centavos", 0)
     monkeypatch.setattr(configuracion, "tolerancia_porcentaje", 0.0)
-    detenida = cliente.post(f"/api/periodos/{P}/conciliar", headers=analista)
-    assert detenida.status_code == 409
-    assert detenida.json()["detail"]["corrida"]["estado"] == DETENIDA
-    assert cfdis["alfa"]["uuid"] in detenida.json()["detail"]["corrida"]["detalle"]
+    conservada = cliente.post(f"/api/periodos/{P}/conciliar", headers=analista)
+    assert (conservada.status_code, conservada.json()["conciliados"]) == (200, 2)
+    # El veto por método de pago encendido no detiene nada aquí: los dos son PUE con forma 03. La
+    # cancelación ante el SAT es una reducción legítima: la corrida la informa y no se detiene.
+    monkeypatch.setattr(configuracion, "regla_veto_metodo_pago", True)
+    cancelado = cfdis["alfa"]["id"]
+    sigue = cliente.post(f"/api/periodos/{P}/conciliar", headers=analista)
+    assert sigue.status_code == 200                                     # los dos son PUE con forma 03
+    assert cliente.post(f"/api/cfdis/{cancelado}/cancelar", json={"motivo": "acuse del SAT"},
+                        headers=analista).status_code == 200
+    con_cancelacion = cliente.post(f"/api/periodos/{P}/conciliar", headers=analista).json()
+    assert cfdis["alfa"]["uuid"] in " ".join(con_cancelacion["reducciones_legitimas"])
 
     corridas = cliente.get(f"/api/corridas?periodo={P}", headers=analista).json()
-    assert [c["estado"] for c in corridas] == [DETENIDA, APLICADA]
+    assert [c["estado"] for c in corridas] == [APLICADA] * 4
     assert cliente.get("/api/corridas", headers=agencia).status_code == 403

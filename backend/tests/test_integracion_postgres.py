@@ -29,7 +29,7 @@ from app.domain.models import (
     EstadoCfdi,
     ReporteVenta,
 )
-from app.services.conciliacion import conciliar_cfdi, consumidores_de
+from app.services.conciliacion import cancelar_por_id
 from app.services.corridas import APLICADA, conciliar_periodo
 from app.services.reportes import LineaReporte, ReporteDeclarado, cargar_reporte
 
@@ -97,20 +97,24 @@ def _contar(bd, consulta) -> int:
 # --------------------------------------------------------------------------- #
 
 
-def test_dos_cargas_simultaneas_que_cuadran_con_el_mismo_reporte_concilian_una(postgres, bd,
-                                                                               escenario) -> None:
-    """Sin FOR UPDATE sobre el reporte, cada transacción veía el reporte «libre» y ambas conciliaban."""
-    primero, segundo = _cfdi(bd, escenario), _cfdi(bd, escenario)
-    bd.add(ReporteVenta(periodo=P, rfc_agencia=RFC_ALFA, comision_centavos=1_160_000))
+def test_una_cancelacion_simultanea_a_la_corrida_deja_el_rastro_completo(postgres, bd, escenario) -> None:
+    """La corrida concilia y retiene sus candados; la cancelación llega en medio. Sin FOR UPDATE en la
+    cancelación, ésta no veía la conciliación recién creada: el CFDI quedaba CANCELADO pero su conciliación
+    seguía como MATCH (EXACTA), sin el rastro de la cancelación."""
+    cfdi_id = _cfdi(bd, escenario)
+    bd.add(ReporteVenta(periodo=P, rfc_agencia=RFC_ALFA, comision_centavos=1_000_000))
     bd.commit()
 
-    def conciliar(cfdi_id: int) -> Callable[[Session], str]:
-        return lambda sesion: conciliar_cfdi(sesion, sesion.get(Cfdi, cfdi_id), **TOL).regla
+    def correr(sesion: Session) -> str:
+        return conciliar_periodo(sesion, P, actor="analista", **TOL).estado
 
-    reglas = _en_paralelo(conciliar(primero), conciliar(segundo))
+    def cancelar(sesion: Session) -> str:
+        return cancelar_por_id(sesion, cfdi_id, motivo="acuse del SAT").estado.value
 
-    assert reglas == ["EXACTA", "REPORTE_YA_CONCILIADO"]
-    assert _contar(bd, select(func.count()).select_from(Cfdi).where(Cfdi.estado == E.CONCILIADO)) == 1
+    assert _en_paralelo(correr, cancelar) == [APLICADA, "CANCELADO"]
+    bd.expire_all()
+    cfdi = bd.get(Cfdi, cfdi_id)
+    assert (cfdi.estado, cfdi.conciliacion.regla) == (E.CANCELADO, "CANCELADO_SAT")
 
 
 def test_dos_cargas_simultaneas_del_mismo_reporte_dejan_una_sola_carga(postgres, bd) -> None:
@@ -153,7 +157,6 @@ def test_un_valor_de_enum_mal_escrito_se_rechaza_antes_de_llegar_a_la_base(clien
 
 
 def test_un_in_vacio_no_consulta_y_no_falla(bd) -> None:
-    assert consumidores_de(bd, []) == {}
     assert bd.scalars(select(Cfdi).where(Cfdi.id.in_([]))).all() == []
 
 
@@ -161,15 +164,17 @@ def test_las_cifras_de_la_corrida_salen_de_la_base_como_enteros(bd, escenario) -
     """`sum()` de un BIGINT en PostgreSQL devuelve NUMERIC (Decimal): mezclado con int y serializado a JSON
     rompe sólo allá. Las cifras se calculan en Python sobre enteros y se guardan como BIGINT."""
     _cfdi(bd, escenario)
+    bd.add(ReporteVenta(periodo=P, rfc_agencia=RFC_ALFA, comision_centavos=1_000_000))
+    bd.commit()
     corrida = conciliar_periodo(bd, P, actor="analista", **TOL)
     bd.commit()
     bd.expire_all()
 
     guardada = bd.get(CorridaConciliacion, corrida.id)
-    importes = [guardada.importe_recibido_centavos, guardada.total_reportado_centavos,
-                guardada.importe_conciliado_cfdi_centavos]
+    importes = [guardada.importe_conciliado_cfdi_centavos, guardada.total_reportado_centavos,
+                guardada.importe_conciliado_reporte_centavos, guardada.importe_sin_factura_centavos]
     assert all(type(importe) is int for importe in importes)
-    assert importes[0] == 1_160_000
+    assert importes == [1_000_000, 1_000_000, 1_000_000, 0]
 
 
 def test_ninguna_consulta_usa_like_sin_escapar() -> None:

@@ -27,6 +27,8 @@ from apoyo import (
     ConceptoXml,
     RetencionXml,
     cargar,
+    conciliar_periodo_api,
+    linea,
     xml_variante,
 )
 
@@ -96,6 +98,12 @@ VALIDAS = [
     Variante("varios-conceptos", "cfdv40.xsd Conceptos/Concepto (1..n)", SUB, SUB + IVA,
              variante={"conceptos": (ConceptoXml("6000.00", cantidad="2", valor_unitario="3000.00"),
                                      ConceptoXml("4000.00"))}),
+    # catCFDI.xsd c_TipoDeComprobante: E (nota de crédito) es válido y ampara una línea NEGATIVA del reporte.
+    Variante("nota-de-credito-E", "catCFDI.xsd c_TipoDeComprobante", SUB, SUB + IVA,
+             variante={"tipo_comprobante": "E"}),
+    # T (traslado) también es válido; no se rechaza: queda NO_CONCILIABLE al cargarse.
+    Variante("traslado-T", "catCFDI.xsd c_TipoDeComprobante", SUB, SUB + IVA,
+             variante={"tipo_comprobante": "T"}),
 ]
 
 
@@ -114,11 +122,8 @@ def test_variante_bien_formada_del_cfdi40_pasa_todas_las_reglas(caso: Variante) 
 # --------------------------------------------------------------------------- #
 
 RECHAZADAS = [
-    # catCFDI.xsd, c_TipoDeComprobante = I, E, T, N, P; cfdv40.xsd TipoDeComprobante: «la clave del efecto del
-    # comprobante fiscal para el contribuyente emisor». Una comisión se factura con «I»: un «E» con importes
-    # positivos se conciliaba como si fuera la factura.
-    *[Variante(f"tipo-{tipo}", "catCFDI.xsd c_TipoDeComprobante", SUB, SUB + IVA,
-               variante={"tipo_comprobante": tipo}) for tipo in ("E", "T", "N")],
+    # catCFDI.xsd, c_TipoDeComprobante = I, E, T, N, P. N no es un comprobante de comisión: se rechaza.
+    Variante("tipo-N", "catCFDI.xsd c_TipoDeComprobante", SUB, SUB + IVA, variante={"tipo_comprobante": "N"}),
     # cfdv40.xsd SubTotal = suma de los importes de los conceptos: un centavo de diferencia es un hallazgo.
     Variante("conceptos-no-suman-subtotal", "cfdv40.xsd SubTotal", SUB, SUB + IVA,
              variante={"conceptos": (ConceptoXml("5000.00"), ConceptoXml("4999.99"))}),
@@ -140,7 +145,7 @@ RECHAZADAS = [
 ]
 
 ESPERADO_RECHAZO = {
-    "tipo-E": ["TIPO_INGRESO"], "tipo-T": ["TIPO_INGRESO"], "tipo-N": ["TIPO_INGRESO"],
+    "tipo-N": ["TIPO_COMPROBANTE"],
     "conceptos-no-suman-subtotal": ["CONCEPTOS_CUADRAN"],
     "descuento-no-coincide-con-conceptos": ["CONCEPTOS_CUADRAN"],
     "retenciones-no-restadas": ["TOTALES_COHERENTES"],
@@ -154,12 +159,28 @@ def test_variante_defectuosa_del_cfdi40_falla_solo_su_regla(caso: Variante) -> N
     assert _reprobadas(caso.xml()) == ESPERADO_RECHAZO[caso.clave]
 
 
-def test_un_complemento_de_pago_no_es_una_factura_de_comision() -> None:
-    # catCFDI.xsd: c_TipoDeComprobante incluye «P» y c_Moneda incluye «XXX»; el XSD admite SubTotal y Total
-    # en cero. Un comprobante así no se concilia: lo rechazan tipo, moneda e importe.
+def test_un_complemento_de_pago_es_valido_pero_no_se_rechaza_por_moneda_ni_importe() -> None:
+    """Revisión del 25-nov: P y T no son un rechazo. catCFDI.xsd: c_TipoDeComprobante incluye «P» y c_Moneda
+    incluye «XXX»; el XSD admite SubTotal y Total en cero. MONEDA_MXN e IMPORTE_POSITIVO no le aplican."""
     xml = xml_variante(subtotal_centavos=0, total_centavos=0, impuestos_centavos=0, moneda="XXX",
                        tipo_comprobante="P")
-    assert _reprobadas(xml) == ["IMPORTE_POSITIVO", "MONEDA_MXN", "TIPO_INGRESO"]
+    assert _reprobadas(xml) == []
+
+
+@pytest.mark.parametrize("tipo", ["P", "T"])
+def test_p_y_t_quedan_no_conciliables_con_motivo_y_no_como_rechazo(cliente, bd, escenario, tipo: str) -> None:
+    """Revisión del 25-nov: P y T se archivan NO_CONCILIABLE con su motivo (201), no RECHAZADO (422); y la
+    corrida no los toca."""
+    importes = {"subtotal_centavos": 0, "total_centavos": 0, "impuestos_centavos": 0, "moneda": "XXX"} \
+        if tipo == "P" else {"subtotal_centavos": SUB, "total_centavos": SUB + IVA}
+    respuesta = cargar(cliente, escenario.como("alfa"), xml_variante(tipo_comprobante=tipo, **importes))
+    corrida = conciliar_periodo_api(cliente, escenario.como("analista"))
+
+    assert respuesta.status_code == 201, respuesta.text
+    cuerpo = respuesta.json()
+    assert cuerpo["estado"] == "NO_CONCILIABLE" and f"TipoDeComprobante {tipo}" in cuerpo["motivo_estado"]
+    assert cuerpo["conciliacion"] is None
+    assert (corrida["no_conciliables"], corrida["recibidos"]) == (1, 0)
 
 
 # --------------------------------------------------------------------------- #
@@ -188,17 +209,22 @@ def test_el_parseo_extrae_descuento_retenciones_impuestos_locales_y_conceptos() 
     assert parseado.total_centavos == 1                      # el Total declarado, aunque no cuadre
 
 
-def test_un_cfdi_con_retenciones_y_descuento_se_carga_y_concilia(cliente, bd, escenario) -> None:
-    """Por la API: antes respondía 422 (TOTALES_COHERENTES) a un comprobante bien hecho."""
-    from app.domain.models import ReporteVenta
-
-    total = SUB - 50_000 + 152_000 - 95_000
-    bd.add(ReporteVenta(periodo="2026-09-P1", rfc_agencia=RFC_ALFA, comision_centavos=total))
+def test_un_cfdi_con_retenciones_y_descuento_se_carga_y_concilia_base_contra_base(cliente, bd,
+                                                                                    escenario) -> None:
+    """Antes respondía 422 (TOTALES_COHERENTES) a un comprobante bien hecho. Y con la base de comparación
+    BASE (ADR 0006) se compara SubTotal − Descuento contra la comisión: las retenciones no lo descuadran."""
+    base = SUB - 50_000
+    total = base + 152_000 - 95_000
+    linea(bd, base)
     bd.commit()
     xml = xml_variante(subtotal_centavos=SUB, total_centavos=total, impuestos_centavos=152_000,
                        descuento_centavos=50_000, retenciones=(RetencionXml("001", "0.100000", 95_000),))
 
     respuesta = cargar(cliente, escenario.como("alfa"), xml)
+    conciliar_periodo_api(cliente, escenario.como("analista"))
 
     assert respuesta.status_code == 201, respuesta.text
-    assert respuesta.json()["estado"] == "CONCILIADO"
+    detalle = cliente.get(f"/api/cfdis/{respuesta.json()['id']}", headers=escenario.como("alfa")).json()
+    assert detalle["estado"] == "CONCILIADO"
+    assert detalle["conciliacion"]["monto_comparado_centavos"] == base
+    assert (detalle["descuento_centavos"], detalle["retenciones_centavos"]) == (50_000, 95_000)

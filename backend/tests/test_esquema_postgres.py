@@ -124,7 +124,7 @@ def test_de_la_primera_version_a_la_ultima_por_las_migraciones_del_runbook(trans
 
 
 def test_una_base_sin_su_migracion_se_detecta_antes_de_atender(transaccion) -> None:
-    """Sin la migración del 25-nov la API arrancaba y respondía 500 al tocar conciliaciones.regla."""
+    """Sin la migración del 25-nov la API arrancaba y respondía 500 al tocar una columna nueva."""
     conexion = transaccion
     _en(conexion, "esquema_viejo")
     conexion.exec_driver_sql(ESQUEMA_19NOV.read_text(encoding="utf-8"))
@@ -135,7 +135,25 @@ def test_una_base_sin_su_migracion_se_detecta_antes_de_atender(transaccion) -> N
 
     assert "falta la columna conciliaciones.regla" in sin_migrar
     assert "cfdis.total_centavos es INTEGER y el código espera BIGINT" in sin_migrar
-    assert a_medias == ["falta la columna conciliaciones.regla"]
+    assert "falta la columna conciliaciones.regla" in a_medias
+    assert "falta la columna reportes_venta.clave" in a_medias
+    assert "al tipo estadocfdi le faltan los valores NO_CONCILIABLE, CANCELADO" in a_medias
+    assert not any("BIGINT" in d for d in a_medias)
+
+
+def test_un_enum_nativo_sin_sus_valores_nuevos_se_detecta(transaccion) -> None:
+    """`create_all` no hace `ALTER TYPE ... ADD VALUE`: con todo migrado MENOS los valores nuevos del ENUM, la
+    API arrancaba y fallaba al guardar el primer CANCELADO. Ahora se detecta antes de atender."""
+    conexion = transaccion
+    _en(conexion, "esquema_sin_enum")
+    conexion.exec_driver_sql(ESQUEMA_19NOV.read_text(encoding="utf-8"))
+    for bloque in migraciones_del_runbook():
+        sin_alter_type = [linea for linea in bloque.splitlines() if "ALTER TYPE" not in linea]
+        conexion.exec_driver_sql("\n".join(sin_alter_type))
+    Base.metadata.create_all(conexion)
+
+    assert diferencias_de_esquema(conexion, esquema="esquema_sin_enum") == [
+        "al tipo estadocfdi le faltan los valores NO_CONCILIABLE, CANCELADO"]
 
 
 def test_la_api_no_arranca_con_un_esquema_desactualizado(monkeypatch) -> None:

@@ -7,15 +7,17 @@ niega a arrancar, diciendo qué falta.
 """
 from __future__ import annotations
 
-from sqlalchemy import Connection, inspect
+from sqlalchemy import Connection, Enum, inspect
 
 from app.domain.models import Base
 
 
 def diferencias_de_esquema(conexion: Connection, *, esquema: str | None = None) -> list[str]:
-    """Columnas que faltan y, en PostgreSQL, columnas con otro tipo. Vacía si la base está al día.
+    """Columnas que faltan y, en PostgreSQL, columnas con otro tipo y ENUM nativos sin todos sus valores.
+    Vacía si la base está al día. Las tablas que no existen no cuentan: las crea `create_all`.
 
-    Las tablas que no existen no cuentan: las crea `create_all`.
+    Un valor nuevo de un ENUM nativo (p. ej. EstadoCfdi.CANCELADO) exige `ALTER TYPE ... ADD VALUE`, que
+    `create_all` no hace: sin esta revisión la API arrancaba y fallaba al guardar el primer CANCELADO.
     """
     inspector = inspect(conexion)
     dialecto = conexion.dialect
@@ -36,4 +38,12 @@ def diferencias_de_esquema(conexion: Connection, *, esquema: str | None = None) 
                     diferencias.append(
                         f"{tabla.name}.{columna.name} es {encontrado} y el código espera {esperado}"
                     )
+    if dialecto.name == "postgresql":
+        vivos = {e["name"]: list(e["labels"]) for e in inspector.get_enums(schema=esquema)}
+        declarados = {c.type.name: list(c.type.enums) for t in Base.metadata.sorted_tables for c in t.columns
+                      if isinstance(c.type, Enum) and c.type.native_enum and c.type.name}
+        for nombre, valores in sorted(declarados.items()):
+            faltan = [v for v in valores if nombre in vivos and v not in vivos[nombre]]
+            if faltan:
+                diferencias.append(f"al tipo {nombre} le faltan los valores {', '.join(faltan)}")
     return diferencias

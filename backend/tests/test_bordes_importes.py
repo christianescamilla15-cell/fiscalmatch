@@ -17,7 +17,7 @@ from app.domain.models import ReporteVenta, ResultadoMatch
 from app.services.conciliacion import CandidatoReporte, conciliar, umbral_centavos
 from app.services.validacion import parsear_cfdi, validar
 
-from apoyo import RFC_ALFA, RFC_RECEPTOR, cargar, total_de, xml_cfdi
+from apoyo import RFC_ALFA, RFC_RECEPTOR, cargar, conciliar_periodo_api, total_de, xml_cfdi
 
 PERIODO = "2026-09-P1"
 
@@ -84,18 +84,20 @@ def test_cada_importe_del_xml_se_redondea_por_separado(subtotal, impuestos, tota
 
 def test_cfdi_mayor_a_int32_se_guarda_y_concilia(cliente, bd, escenario) -> None:
     """$30,000,000.01: en PostgreSQL con INTEGER la carga reventaba con 500 (NumericValueOutOfRange)."""
-    subtotal = 2_586_206_897
+    subtotal = 2_586_206_897                 # la base también pasa de INT32
     total = total_de(subtotal)
-    assert total > 2**31 - 1
-    bd.add(ReporteVenta(periodo=PERIODO, rfc_agencia=RFC_ALFA, comision_centavos=total))
+    assert subtotal > 2**31 - 1
+    bd.add(ReporteVenta(periodo=PERIODO, rfc_agencia=RFC_ALFA, comision_centavos=subtotal))
     bd.commit()
 
     respuesta = cargar(cliente, escenario.como("alfa"), xml_cfdi(subtotal_centavos=subtotal))
+    corrida = conciliar_periodo_api(cliente, escenario.como("analista"), PERIODO)
 
     assert respuesta.status_code == 201, respuesta.text
-    cuerpo = respuesta.json()
-    assert cuerpo["total_centavos"] == total
-    assert cuerpo["resultado"] == "MATCH"
+    cuerpo = cliente.get(f"/api/cfdis/{respuesta.json()['id']}", headers=escenario.como("alfa")).json()
+    assert (cuerpo["total_centavos"], cuerpo["resultado"]) == (total, "MATCH")
+    lados = (corrida["importe_conciliado_cfdi_centavos"], corrida["importe_conciliado_reporte_centavos"])
+    assert lados == (subtotal, subtotal)
     resumen = cliente.get("/api/resumen", headers=escenario.como("analista")).json()
     assert resumen["total_facturado_centavos"] == total
-    assert resumen["total_reportado_centavos"] == total
+    assert resumen["total_reportado_centavos"] == subtotal

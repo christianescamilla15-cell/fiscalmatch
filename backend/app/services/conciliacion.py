@@ -1,44 +1,49 @@
-"""Motor de conciliación CFDI ↔ reporte de venta.
+"""Motor de conciliación CFDI ↔ líneas del reporte de venta.
 
-Dos capas bien separadas:
+Capas:
 
-* `conciliar()` — función PURA: sin base de datos, sin FastAPI, sin reloj.
-  Recibe números y devuelve un veredicto. Es la que se prueba a fondo.
-* `conciliar_cfdi()` / `resolver_manual()` — orquestación sobre una `Session`.
-  Consultan, persisten y mueven el estado del CFDI, pero NO hacen commit:
-  la transacción la cierra quien llama.
+* PURO (sin base de datos, sin reloj): `ReglasConciliacion`, `elegibilidad`, `conciliar` (un CFDI contra
+  sus líneas candidatas) y `planear_corrida` (el periodo completo). Reciben vistas planas y devuelven
+  veredictos; son las que se prueban a fondo, incluida la independencia del orden.
+* Sobre una `Session` (sin commit; la transacción la cierra quien llama): `aplicar_veredicto`,
+  `resolver_manual`, `dar_de_baja` y `cancelar_cfdi`. La corrida del periodo vive en `corridas.py`.
 
-REGLA TRANSVERSAL: todo importe viaja en CENTAVOS enteros. Nunca float.
-La tolerancia porcentual llega de la configuración como número, pero se
-convierte a `Decimal` por su representación decimal ("0.005") antes de
-multiplicar, y el producto se TRUNCA a centavos (ROUND_DOWN): el umbral
-nunca es más generoso que el porcentaje exacto.
+REGLA TRANSVERSAL: todo importe viaja en CENTAVOS enteros. Nunca float. La tolerancia porcentual se
+convierte a `Decimal` por su representación decimal ("0.005") y el producto se TRUNCA (ROUND_DOWN).
 
-Máquina de estados del CFDI (ver docs/reglas.md, sección «Estados»):
+Base de comparación (ADR 0006): por omisión BASE = SubTotal − Descuento del CFDI contra |comisión| de la
+línea, y el IVA trasladado se verifica APARTE contra el esperado (base × tasa). NETO compara el Total.
 
-    carga ──▶ VALIDADO ──conciliar──▶ CONCILIADO (MATCH)
-         └──▶ RECHAZADO               EN_EXCEPCION (PARCIAL / NO_MATCH)
-    EN_EXCEPCION ──resolver(aceptar)──▶ CONCILIADO
-    EN_EXCEPCION ──resolver(no aceptar)──▶ EN_EXCEPCION
-    VALIDADO / CONCILIADO / EN_EXCEPCION ──conciliar──▶ (re-conciliación del motor)
+Signo: un CFDI I (ingreso) ampara líneas POSITIVAS (comisiones); un E (nota de crédito) ampara líneas
+NEGATIVAS (devoluciones o ajustes) comparando su monto contra |comisión|. Nunca se cruzan. Una línea en
+cero no la ampara nada.
 
-RECHAZADO es terminal (la evidencia se archiva, no se concilia) y sólo una
-excepción abierta se resuelve a mano: cualquier otra combinación lanza
-`TransicionInvalida`.
+Decisión por CONJUNTOS (independiente del orden de carga y de los ids): en rondas, se conciliá cada par
+(CFDI, línea) que es la mejor opción ÚNICA del uno para el otro dentro de la tolerancia. Lo que queda con
+candidatos dentro de tolerancia es un EMPATE (2+ líneas iguales, o 2+ CFDIs por la misma línea) y va a
+revisión manual: el motor nunca toma «la primera».
 
-Dos invariantes que valen ENTRE corridas (docs/reglas.md, «Invariantes»):
+Pares vigentes: un CFDI CONCILIADO conserva su línea mientras PUEDA ampararla (sigue vigente, misma agencia,
+periodo y signo, y no lo veta una regla de elegibilidad encendida); un cambio de tolerancia no lo baja. Si
+una regla nueva hace que ya no pueda ampararla, el plan lo reporta como `perdidos` y la corrida se detiene.
+Las reducciones LEGÍTIMAS (cancelación ante el SAT, baja decidida por una persona con nombre y motivo) son
+operaciones aparte y no detienen nada.
 
-* Re-conciliar nunca reduce lo conciliado: un CFDI CONCILIADO no vuelve a la cola
-  (`ReduceLoConciliado`) y una aceptación manual no la sobrescribe el motor.
-* Un reporte de venta concilia a lo más UN comprobante en automático: el segundo
-  que cuadraría con él va a excepción con la regla REPORTE_YA_CONCILIADO.
+Máquina de estados (docs/reglas.md, sección 6):
+
+    carga ──▶ VALIDADO (I/E) | NO_CONCILIABLE (P/T) | RECHAZADO
+    VALIDADO / EN_EXCEPCION ──corrida──▶ CONCILIADO (MATCH) | EN_EXCEPCION
+    EN_EXCEPCION ──resolver(aceptar)──▶ CONCILIADO · ──resolver(no aceptar)──▶ EN_EXCEPCION
+    CONCILIADO ──baja (persona, motivo)──▶ EN_EXCEPCION
+    VALIDADO / CONCILIADO / EN_EXCEPCION / NO_CONCILIABLE / RECIBIDO ──cancelar──▶ CANCELADO (terminal)
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -54,18 +59,22 @@ from app.domain.models import (
     utcnow,
 )
 
+E = EstadoCfdi
+R = ReglaConciliacion
+
 # El campo `motivo` de la tabla admite 300 caracteres.
 LARGO_MAX_MOTIVO = 300
 
-#: Estados desde los que cada operación puede partir. Lo que no está aquí es
-#: una transición inválida.
+#: Estados desde los que cada operación puede partir. Lo que no está aquí es una transición inválida.
 ORIGENES_PERMITIDOS: dict[str, frozenset[EstadoCfdi]] = {
-    # El motor concilia lo validado y puede re-conciliar lo ya dictaminado
-    # (p. ej. cuando llega tarde el reporte de venta del periodo).
-    "conciliar": frozenset({EstadoCfdi.VALIDADO, EstadoCfdi.CONCILIADO, EstadoCfdi.EN_EXCEPCION}),
-    # El analista sólo resuelve excepciones abiertas: un CFDI conciliado no se
-    # «des-concilia» a mano ni se resuelve lo que nunca pasó la validación.
-    "resolver": frozenset({EstadoCfdi.EN_EXCEPCION}),
+    # El motor concilia lo validado y re-evalúa lo dictaminado (llegó el reporte, cambiaron las reglas).
+    "conciliar": frozenset({E.VALIDADO, E.CONCILIADO, E.EN_EXCEPCION}),
+    # El analista sólo resuelve excepciones abiertas.
+    "resolver": frozenset({E.EN_EXCEPCION}),
+    # Una persona puede dar de BAJA una conciliación vigente, con su nombre y un motivo.
+    "baja": frozenset({E.CONCILIADO}),
+    # La cancelación ante el SAT alcanza a cualquier comprobante que no se haya rechazado.
+    "cancelar": frozenset({E.RECIBIDO, E.VALIDADO, E.CONCILIADO, E.EN_EXCEPCION, E.NO_CONCILIABLE}),
 }
 
 
@@ -74,7 +83,7 @@ class TransicionInvalida(ValueError):
 
 
 class ReduceLoConciliado(ValueError):
-    """Re-conciliar sacaría de CONCILIADO a un comprobante: la operación se detiene sin cambiar nada."""
+    """Una REGLA sacaría de CONCILIADO a un comprobante que aún puede amparar su línea: no se cambia nada."""
 
 
 def exigir_estado(cfdi: Cfdi, operacion: str) -> None:
@@ -89,20 +98,57 @@ def exigir_estado(cfdi: Cfdi, operacion: str) -> None:
 
 
 def periodo_de(fecha: date) -> str:
-    """Periodo quincenal al que pertenece una fecha de emisión ("2026-08-P1").
+    """Periodo quincenal de una fecha de emisión ("2026-08-P1"): días 1–15 → P1; del 16 al fin → P2.
 
-    Días 1–15 → P1; del 16 al último día del mes → P2. La fecha ya viene en hora
-    de México (ver `validacion._a_fecha`), así que el corte de quincena es el
-    del calendario fiscal local, no el de UTC.
+    La fecha es la parte de fecha del atributo Fecha (hora LOCAL del lugar de expedición, sin zona):
+    `validacion._a_fecha` no la reinterpreta con ninguna zona horaria.
     """
     return f"{fecha.year:04d}-{fecha.month:02d}-P{1 if fecha.day <= 15 else 2}"
 
 
+# --------------------------------------------------------------------------- #
+# Reglas y vistas planas
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class ReglasConciliacion:
+    """Todo lo que decide un veredicto, además de los datos. Se registra con cada corrida."""
+
+    tolerancia_centavos: int = 100
+    tolerancia_porcentaje: Decimal = Decimal("0.005")
+    #: BASE (SubTotal − Descuento contra la comisión) o NETO (Total contra la comisión neta). ADR 0006.
+    base: str = "BASE"
+    #: Tasa del IVA esperado sobre la base (sólo se verifica con base BASE).
+    tasa_iva: Decimal = Decimal("0.16")
+    #: Bandera APAGADA por omisión: veta la relación si no es PUE con forma de pago definida.
+    veto_metodo_pago: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "tolerancia_porcentaje", Decimal(str(self.tolerancia_porcentaje)))
+        object.__setattr__(self, "tasa_iva", Decimal(str(self.tasa_iva)))
+        if self.base not in ("BASE", "NETO"):
+            raise ValueError(f"base de conciliación desconocida: {self.base}")
+
+    @classmethod
+    def desde(cls, config) -> ReglasConciliacion:  # noqa: ANN001 - Settings, sin importarlo aquí
+        return cls(tolerancia_centavos=config.tolerancia_centavos,
+                   tolerancia_porcentaje=Decimal(str(config.tolerancia_porcentaje)),
+                   base=config.base_conciliacion, tasa_iva=Decimal(config.tasa_iva),
+                   veto_metodo_pago=config.regla_veto_metodo_pago)
+
+    def como_texto(self) -> str:
+        return json.dumps({"tolerancia_centavos": self.tolerancia_centavos,
+                           "tolerancia_porcentaje": str(self.tolerancia_porcentaje), "base": self.base,
+                           "tasa_iva": str(self.tasa_iva), "veto_metodo_pago": self.veto_metodo_pago},
+                          sort_keys=True)
+
+
 @dataclass(frozen=True)
 class CandidatoReporte:
-    """Reporte de venta que podría corresponder a un CFDI (vista plana, sin ORM).
+    """Una línea del reporte de venta (vista plana, sin ORM).
 
-    `conciliado_con` es el UUID de OTRO comprobante que ya está CONCILIADO contra este reporte.
+    `conciliado_con` es el UUID de OTRO comprobante que ya la ampara (par vigente).
     """
 
     id: int
@@ -111,21 +157,63 @@ class CandidatoReporte:
     comision_centavos: int
     boletos: int = 0
     conciliado_con: str | None = None
+    clave: str = ""
+
+
+@dataclass(frozen=True)
+class CfdiEnCorrida:
+    """Lo que el motor necesita de un CFDI (vista plana, sin ORM)."""
+
+    id: int
+    uuid: str
+    periodo: str
+    rfc_emisor: str
+    total_centavos: int
+    estado: EstadoCfdi
+    metodo: MetodoMatch | None = None
+    reporte_id: int | None = None
+    tipo: str = "I"
+    base_centavos: int | None = None          # None ⇒ igual al Total (vistas viejas de las pruebas)
+    impuestos_centavos: int = 0
+    conceptos: int = 1
+    metodo_pago: str = "PUE"
+    forma_pago: str = "03"
+    regla: str = ""
+
+    @property
+    def signo(self) -> int:
+        return -1 if self.tipo == "E" else 1
+
+    def monto(self, reglas: ReglasConciliacion) -> int:
+        """Lo que se compara contra |comisión|: la base (BASE) o el Total (NETO)."""
+        base = self.total_centavos if self.base_centavos is None else self.base_centavos
+        return base if reglas.base == "BASE" else self.total_centavos
 
 
 @dataclass(frozen=True)
 class VeredictoConciliacion:
-    """Resultado del motor. `diferencia_centavos` conserva el SIGNO.
+    """Resultado del motor. `diferencia_centavos` = monto comparado − |comisión| (conserva el signo).
 
-    Positiva  → el CFDI factura de MÁS que la comisión devengada.
-    Negativa  → el CFDI factura de MENOS que la comisión devengada.
+    Positiva → el CFDI ampara de MÁS que la línea; negativa → de MENOS.
     """
 
     resultado: ResultadoMatch
     reporte_id: int | None
     diferencia_centavos: int
     motivo: str
-    regla: ReglaConciliacion = ReglaConciliacion.SIN_REPORTE
+    regla: ReglaConciliacion = R.SIN_REPORTE
+    monto_comparado_centavos: int = 0
+    base: str = "BASE"
+
+
+@dataclass
+class PlanCorrida:
+    #: (CFDI, veredicto nuevo) que se aplican.
+    decisiones: list[tuple[CfdiEnCorrida, VeredictoConciliacion]] = field(default_factory=list)
+    #: Pares vigentes que se conservan tal cual (aceptaciones manuales y pares que aún pueden amparar).
+    conservados: list[CfdiEnCorrida] = field(default_factory=list)
+    #: CONCILIADOS que, por una REGLA, ya no pueden amparar su línea: si hay, la corrida se detiene.
+    perdidos: list[tuple[CfdiEnCorrida, str]] = field(default_factory=list)
 
 
 def pesos(centavos: int) -> str:
@@ -149,307 +237,291 @@ def umbral_centavos(
     return max(tolerancia_centavos, porcentual)
 
 
+# --------------------------------------------------------------------------- #
+# Piezas puras
+# --------------------------------------------------------------------------- #
+
+
+def iva_esperado_centavos(base_centavos: int, tasa: Decimal) -> int:
+    """IVA que corresponde a la base con la tasa configurada, redondeado a la mitad hacia arriba."""
+    return int((Decimal(base_centavos) * tasa).to_integral_value(ROUND_HALF_UP))
+
+
+def elegibilidad(c: CfdiEnCorrida, reglas: ReglasConciliacion) -> tuple[ReglaConciliacion, str] | None:
+    """Por qué el CFDI NO puede amparar ninguna línea con estas reglas (o None si puede).
+
+    Depende sólo del comprobante: por eso se decide antes de repartir líneas.
+    """
+    if reglas.veto_metodo_pago and not (c.metodo_pago == "PUE" and c.forma_pago not in ("", "99")):
+        return R.METODO_PAGO, (
+            f"MetodoPago {c.metodo_pago or '(ausente)'} con FormaPago {c.forma_pago or '(ausente)'}: con la "
+            "regla de método de pago encendida sólo se concilia un PUE con forma de pago definida "
+            "(un PPD o la forma 99 se liquidan con su complemento de pago)."
+        )
+    if reglas.base == "BASE":
+        base = c.total_centavos if c.base_centavos is None else c.base_centavos
+        esperado = iva_esperado_centavos(base, reglas.tasa_iva)
+        # Cada concepto redondea su IVA por separado: hasta un centavo por concepto es redondeo, no error.
+        if abs(c.impuestos_centavos - esperado) > max(1, c.conceptos):
+            return R.IVA_DISTINTO, (
+                f"IVA trasladado {pesos(c.impuestos_centavos)} y el esperado es {pesos(esperado)} "
+                f"({reglas.tasa_iva} sobre la base {pesos(base)}): no se concilia hasta aclararlo."
+            )
+    return None
+
+
+def _compatible(c: CfdiEnCorrida, linea: CandidatoReporte) -> bool:
+    """Misma agencia y periodo, y signo de la línea acorde al tipo (I ↔ positiva, E ↔ negativa)."""
+    return (
+        linea.periodo.strip() == c.periodo.strip()
+        and linea.rfc_agencia.strip().upper() == c.rfc_emisor.strip().upper()
+        and linea.comision_centavos != 0
+        and (linea.comision_centavos > 0) == (c.signo > 0)
+    )
+
+
+def _diferencia(c: CfdiEnCorrida, linea: CandidatoReporte, reglas: ReglasConciliacion) -> int:
+    return c.monto(reglas) - abs(linea.comision_centavos)
+
+
+def _umbral(linea: CandidatoReporte, reglas: ReglasConciliacion) -> int:
+    return umbral_centavos(linea.comision_centavos, reglas.tolerancia_centavos, reglas.tolerancia_porcentaje)
+
+
+def _dentro(c: CfdiEnCorrida, linea: CandidatoReporte, reglas: ReglasConciliacion) -> bool:
+    return abs(_diferencia(c, linea, reglas)) <= _umbral(linea, reglas)
+
+
+def _mas_cercanas(c: CfdiEnCorrida, lineas: Sequence[CandidatoReporte],
+                  reglas: ReglasConciliacion) -> list[CandidatoReporte]:
+    if not lineas:
+        return []
+    minimo = min(abs(_diferencia(c, linea, reglas)) for linea in lineas)
+    return [linea for linea in lineas if abs(_diferencia(c, linea, reglas)) == minimo]
+
+
+def _veredicto(resultado: ResultadoMatch, regla: ReglaConciliacion, motivo: str, c: CfdiEnCorrida,
+               reglas: ReglasConciliacion, linea: CandidatoReporte | None = None) -> VeredictoConciliacion:
+    return VeredictoConciliacion(
+        resultado=resultado, reporte_id=linea.id if linea else None,
+        diferencia_centavos=_diferencia(c, linea, reglas) if linea else 0, motivo=motivo[:LARGO_MAX_MOTIVO],
+        regla=regla, monto_comparado_centavos=c.monto(reglas), base=reglas.base,
+    )
+
+
+def _nombre(linea: CandidatoReporte) -> str:
+    return linea.clave or str(linea.id)
+
+
+def _sin_pareja(
+    c: CfdiEnCorrida,
+    compatibles: Sequence[CandidatoReporte],
+    libres_dentro: Sequence[CandidatoReporte],
+    rivales: Sequence[str],
+    reglas: ReglasConciliacion,
+) -> VeredictoConciliacion:
+    """Veredicto de un CFDI que, terminadas las rondas, no se quedó con ninguna línea."""
+    monto = pesos(c.monto(reglas))
+    if libres_dentro:
+        lineas = ", ".join(sorted(_nombre(linea) for linea in libres_dentro))
+        con = f" y compite con {', '.join(sorted(rivales))}" if rivales else ""
+        return _veredicto(ResultadoMatch.PARCIAL, R.EMPATE,
+                          f"Empate: {monto} cuadra igual de bien con la(s) línea(s) {lineas}{con}. "
+                          "El motor no elige la primera: lo decide el analista.", c, reglas)
+    ocupadas = [linea for linea in compatibles if linea.conciliado_con and _dentro(c, linea, reglas)]
+    if ocupadas:
+        linea = ocupadas[0] if len(ocupadas) == 1 else None
+        quien = ", ".join(sorted({o.conciliado_con or "" for o in ocupadas}))
+        return _veredicto(ResultadoMatch.PARCIAL, R.REPORTE_YA_CONCILIADO,
+                          f"La línea que le corresponde ya la ampara el CFDI {quien}: una línea no se "
+                          "concilia dos veces en automático. Lo decide el analista.", c, reglas, linea)
+    if compatibles:
+        cercanas = _mas_cercanas(c, compatibles, reglas)
+        linea = cercanas[0] if len(cercanas) == 1 else None
+        if linea is None:
+            return _veredicto(ResultadoMatch.PARCIAL, R.FUERA_DE_TOLERANCIA,
+                              f"{monto} no cuadra con ninguna línea y queda a la misma distancia de "
+                              f"{', '.join(sorted(_nombre(x) for x in cercanas))}.", c, reglas)
+        return _veredicto(ResultadoMatch.PARCIAL, R.FUERA_DE_TOLERANCIA,
+                          f"Diferencia de {pesos(_diferencia(c, linea, reglas))} contra la línea "
+                          f"{_nombre(linea)} ({pesos(linea.comision_centavos)}); excede la tolerancia de "
+                          f"{pesos(_umbral(linea, reglas))}.", c, reglas, linea)
+    tipo = "devolución o ajuste (línea negativa)" if c.signo < 0 else "comisión (línea positiva)"
+    return _veredicto(ResultadoMatch.NO_MATCH, R.SIN_REPORTE,
+                      f"No existe {tipo} para la agencia {c.rfc_emisor.upper()} en el periodo {c.periodo}: "
+                      "no hay contra qué conciliar.", c, reglas)
+
+
+def _par(c: CfdiEnCorrida, linea: CandidatoReporte, reglas: ReglasConciliacion) -> VeredictoConciliacion:
+    diferencia = _diferencia(c, linea, reglas)
+    if diferencia == 0:
+        return _veredicto(ResultadoMatch.MATCH, R.EXACTA,
+                          f"Coincidencia exacta contra la línea {_nombre(linea)} por "
+                          f"{pesos(linea.comision_centavos)}.", c, reglas, linea)
+    return _veredicto(ResultadoMatch.MATCH, R.EN_TOLERANCIA,
+                      f"Diferencia de {pesos(diferencia)} contra la línea {_nombre(linea)} "
+                      f"({pesos(linea.comision_centavos)}), dentro de la tolerancia de "
+                      f"{pesos(_umbral(linea, reglas))}.", c, reglas, linea)
+
+
+def repartir(pendientes: Sequence[CfdiEnCorrida], lineas: Sequence[CandidatoReporte],
+             reglas: ReglasConciliacion) -> dict[str, VeredictoConciliacion]:
+    """{uuid: veredicto} de los CFDIs elegibles pendientes contra las líneas (puro, sin orden).
+
+    Rondas de «mejor pareja mutua»: un par (CFDI, línea) se concilia si la línea es la ÚNICA más cercana
+    del CFDI dentro de la tolerancia y el CFDI es el ÚNICO más cercano de la línea. Todo se calcula sobre
+    conjuntos: permutar la entrada o sus ids no cambia el resultado.
+    """
+    libres = {linea.id: linea for linea in lineas if not linea.conciliado_con}
+    por_asignar = {c.uuid: c for c in pendientes}
+    resultado: dict[str, VeredictoConciliacion] = {}
+    while True:
+        mejor_linea = {
+            u: _mas_cercanas(c, [x for x in libres.values() if _compatible(c, x) and _dentro(c, x, reglas)],
+                             reglas)
+            for u, c in por_asignar.items()
+        }
+        pares = []
+        for u, cercanas in mejor_linea.items():
+            if len(cercanas) != 1:
+                continue
+            linea = cercanas[0]
+            rivales = [c for c in por_asignar.values() if _compatible(c, linea) and _dentro(c, linea, reglas)]
+            mejores = _mas_cercanas_cfdi(linea, rivales, reglas)
+            if [c.uuid for c in mejores] == [u]:
+                pares.append((por_asignar[u], linea))
+        if not pares:
+            break
+        for c, linea in pares:
+            resultado[c.uuid] = _par(c, linea, reglas)
+            del por_asignar[c.uuid]
+            del libres[linea.id]
+    for u, c in por_asignar.items():
+        compatibles = [x for x in lineas if _compatible(c, x)]
+        libres_dentro = [x for x in libres.values() if _compatible(c, x) and _dentro(c, x, reglas)]
+        rivales = sorted({
+            otro.uuid for otro in por_asignar.values() if otro.uuid != u
+            and any(_compatible(otro, x) and _dentro(otro, x, reglas) for x in libres_dentro)
+        })
+        resultado[u] = _sin_pareja(c, compatibles, libres_dentro, rivales, reglas)
+    return resultado
+
+
+def _mas_cercanas_cfdi(linea: CandidatoReporte, cfdis: Sequence[CfdiEnCorrida],
+                       reglas: ReglasConciliacion) -> list[CfdiEnCorrida]:
+    if not cfdis:
+        return []
+    minimo = min(abs(_diferencia(c, linea, reglas)) for c in cfdis)
+    return [c for c in cfdis if abs(_diferencia(c, linea, reglas)) == minimo]
+
+
 def conciliar(
-    cfdi_total_centavos: int,
+    monto_centavos: int,
     periodo: str,
     rfc_emisor: str,
     candidatos: list[CandidatoReporte],
     *,
     tolerancia_centavos: int,
     tolerancia_porcentaje: float | Decimal,
+    tipo: str = "I",
 ) -> VeredictoConciliacion:
-    """Compara el total del CFDI contra la comisión devengada del periodo.
+    """UN comprobante (su monto a comparar) contra sus líneas candidatas. Mismo criterio que la corrida.
 
-    Sólo consideran los candidatos cuyo periodo Y RFC coinciden exactamente
-    (se normalizan espacios y mayúsculas, nada más). Se prefieren los reportes
-    libres; si el único que cuadra ya concilia otro comprobante, el veredicto es
-    PARCIAL con la regla REPORTE_YA_CONCILIADO: lo decide el analista, nunca el
-    motor (dos facturas contra una comisión es un pago doble).
+    Sólo son candidatas las líneas del mismo periodo y RFC (se normalizan espacios y mayúsculas) y del
+    signo que ampara su tipo. Si dos o más cuadran igual de bien, es un EMPATE: no se toma la primera.
     """
-    periodo_norm = periodo.strip()
-    rfc_norm = rfc_emisor.strip().upper()
-
-    elegibles = [
-        c
-        for c in candidatos
-        if c.periodo.strip() == periodo_norm and c.rfc_agencia.strip().upper() == rfc_norm
-    ]
-
-    if not elegibles:
-        return VeredictoConciliacion(
-            resultado=ResultadoMatch.NO_MATCH,
-            reporte_id=None,
-            diferencia_centavos=0,
-            motivo=(
-                f"No existe reporte de venta para la agencia {rfc_norm} "
-                f"en el periodo {periodo_norm}: no hay contra qué conciliar."
-            ),
-            regla=ReglaConciliacion.SIN_REPORTE,
-        )
-
-    # Defensivo: la tabla tiene un UNIQUE(periodo, rfc_agencia), así que esto no
-    # debería pasar. Si pasa, se toma el reporte de menor diferencia absoluta y
-    # se deja constancia en el motivo para que el analista lo revise.
-    libres = [c for c in elegibles if not c.conciliado_con]
-    elegido = min(libres or elegibles, key=lambda c: abs(cfdi_total_centavos - c.comision_centavos))
-    diferencia = cfdi_total_centavos - elegido.comision_centavos
-    umbral = umbral_centavos(elegido.comision_centavos, tolerancia_centavos, tolerancia_porcentaje)
-
-    prefijo = ""
-    if len(elegibles) > 1:
-        prefijo = (
-            f"Se hallaron {len(elegibles)} reportes para {rfc_norm} en {periodo_norm}; "
-            f"se tomó el más cercano (reporte {elegido.id}). "
-        )
-
-    if abs(diferencia) <= umbral and elegido.conciliado_con:
-        detalle = (
-            f"El reporte {elegido.id} ({pesos(elegido.comision_centavos)}) ya concilia el CFDI "
-            f"{elegido.conciliado_con}: un reporte de venta no concilia dos comprobantes en automático "
-            f"(diferencia de {pesos(diferencia)}). Lo decide el analista."
-        )
-        resultado, regla = ResultadoMatch.PARCIAL, ReglaConciliacion.REPORTE_YA_CONCILIADO
-    elif abs(diferencia) <= umbral:
-        if diferencia == 0:
-            detalle = (
-                f"Coincidencia exacta contra el reporte {elegido.id} "
-                f"por {pesos(elegido.comision_centavos)}."
-            )
-            regla = ReglaConciliacion.EXACTA
-        else:
-            detalle = (
-                f"Diferencia de {pesos(diferencia)} contra el reporte {elegido.id} "
-                f"({pesos(elegido.comision_centavos)}), dentro de la tolerancia de {pesos(umbral)}."
-            )
-            regla = ReglaConciliacion.EN_TOLERANCIA
-        resultado = ResultadoMatch.MATCH
-    else:
-        detalle = (
-            f"Diferencia de {pesos(diferencia)} contra el reporte {elegido.id} "
-            f"({pesos(elegido.comision_centavos)}); excede la tolerancia de {pesos(umbral)}."
-        )
-        resultado, regla = ResultadoMatch.PARCIAL, ReglaConciliacion.FUERA_DE_TOLERANCIA
-
-    return VeredictoConciliacion(
-        resultado=resultado,
-        reporte_id=elegido.id,
-        diferencia_centavos=diferencia,
-        motivo=(prefijo + detalle)[:LARGO_MAX_MOTIVO],
-        regla=regla,
-    )
+    c = CfdiEnCorrida(id=0, uuid="(este)", periodo=periodo, rfc_emisor=rfc_emisor,
+                      total_centavos=monto_centavos, estado=E.VALIDADO, tipo=tipo)
+    reglas = ReglasConciliacion(tolerancia_centavos=tolerancia_centavos,
+                                tolerancia_porcentaje=Decimal(str(tolerancia_porcentaje)), base="NETO")
+    return repartir([c], candidatos, reglas)["(este)"]
 
 
-# --------------------------------------------------------------------------- #
-# Plan de una corrida (puro): en qué orden se re-concilia y qué se perdería
-# --------------------------------------------------------------------------- #
+def puede_amparar(c: CfdiEnCorrida, linea: CandidatoReporte | None,
+                  reglas: ReglasConciliacion) -> str | None:
+    """Por qué un par vigente (CFDI CONCILIADO por el motor ↔ su línea) ya no se sostiene, o None.
 
-
-@dataclass(frozen=True)
-class CfdiEnCorrida:
-    """Lo que el plan necesita de un CFDI del periodo (vista plana, sin ORM)."""
-
-    id: int
-    uuid: str
-    periodo: str
-    rfc_emisor: str
-    total_centavos: int
-    estado: EstadoCfdi
-    metodo: MetodoMatch | None = None
-    reporte_id: int | None = None
-
-
-@dataclass(frozen=True)
-class PlanCorrida:
-    #: (CFDI, veredicto nuevo) que se aplican, en orden.
-    decisiones: list[tuple[CfdiEnCorrida, VeredictoConciliacion]] = field(default_factory=list)
-    #: Aceptaciones manuales: el motor no las toca.
-    conservados: list[CfdiEnCorrida] = field(default_factory=list)
-    #: CONCILIADOS que con las reglas nuevas dejarían de estarlo: si hay, la corrida se detiene.
-    perdidos: list[tuple[CfdiEnCorrida, VeredictoConciliacion]] = field(default_factory=list)
+    La tolerancia NO entra: un par vigente se conserva aunque las tolerancias cambien. Sí entran la línea
+    (que exista y sea de su agencia, periodo y signo) y las reglas de elegibilidad encendidas.
+    """
+    if linea is None:
+        return "su línea del reporte ya no existe"
+    if not _compatible(c, linea):
+        return f"la línea {_nombre(linea)} ya no es de su agencia, periodo o signo"
+    motivo = elegibilidad(c, reglas)
+    return None if motivo is None else motivo[1]
 
 
 def planear_corrida(
     cfdis: Sequence[CfdiEnCorrida],
     reportes: Sequence[CandidatoReporte],
-    *,
-    tolerancia_centavos: int,
-    tolerancia_porcentaje: float | Decimal,
+    reglas: ReglasConciliacion | None = None,
+    **tolerancias,
 ) -> PlanCorrida:
     """Decide, SIN tocar la base, el veredicto de cada CFDI conciliable del periodo.
 
-    Orden (lo que ya está conciliado conserva su reporte): primero las aceptaciones manuales (se
-    conservan), luego los CONCILIADOS por el motor, luego excepciones y validados, cada grupo por id.
-    Un reporte que ya concilia un comprobante se marca como consumido para los siguientes.
+    1. Pares vigentes: las aceptaciones MANUALES se conservan; los del motor se conservan si el CFDI aún
+       puede amparar su línea; si una regla lo impide, van a `perdidos` (la corrida se detendrá).
+    2. Excepciones dadas de BAJA por una persona no las re-concilia el motor: las decide una persona.
+    3. Los demás pendientes: primero su elegibilidad (veto por método de pago, IVA); después el reparto
+       por conjuntos contra las líneas libres.
     """
+    reglas = reglas or ReglasConciliacion(**tolerancias)
     plan = PlanCorrida()
-    consumidor: dict[int, str] = {}
+    por_id = {linea.id: linea for linea in reportes}
+    ocupadas: dict[int, str] = {}
     for c in cfdis:
-        if c.estado is EstadoCfdi.CONCILIADO and c.metodo is MetodoMatch.MANUAL:
-            plan.conservados.append(c)
-            if c.reporte_id is not None:
-                consumidor.setdefault(c.reporte_id, c.uuid)
-
-    def _turno(c: CfdiEnCorrida) -> tuple[int, int]:
-        return (0 if c.estado is EstadoCfdi.CONCILIADO else 1, c.id)
-
-    conciliables = [
-        c for c in cfdis
-        if c.estado in ORIGENES_PERMITIDOS["conciliar"] and c not in plan.conservados
-    ]
-    for c in sorted(conciliables, key=_turno):
-        candidatos = [
-            replace(r, conciliado_con=consumidor[r.id]) if consumidor.get(r.id, c.uuid) != c.uuid else r
-            for r in reportes
-        ]
-        veredicto = conciliar(c.total_centavos, c.periodo, c.rfc_emisor, candidatos,
-                              tolerancia_centavos=tolerancia_centavos,
-                              tolerancia_porcentaje=tolerancia_porcentaje)
-        if c.estado is EstadoCfdi.CONCILIADO and veredicto.resultado is not ResultadoMatch.MATCH:
-            plan.perdidos.append((c, veredicto))
-            if c.reporte_id is not None:
-                consumidor.setdefault(c.reporte_id, c.uuid)     # sigue conciliado mientras no se aplique
+        if c.estado is not E.CONCILIADO:
             continue
-        if veredicto.resultado is ResultadoMatch.MATCH and veredicto.reporte_id is not None:
-            consumidor[veredicto.reporte_id] = c.uuid
-        plan.decisiones.append((c, veredicto))
+        linea = por_id.get(c.reporte_id) if c.reporte_id is not None else None
+        if c.metodo is MetodoMatch.MANUAL:
+            plan.conservados.append(c)
+        elif (motivo := puede_amparar(c, linea, reglas)) is None:
+            plan.conservados.append(c)
+        else:
+            plan.perdidos.append((c, motivo))
+        if c.reporte_id is not None:
+            ocupadas.setdefault(c.reporte_id, c.uuid)
+
+    pendientes = [c for c in cfdis if c.estado in (E.VALIDADO, E.EN_EXCEPCION) and c.regla != R.BAJA_MANUAL]
+    elegibles = []
+    for c in pendientes:
+        motivo = elegibilidad(c, reglas)
+        if motivo is None:
+            elegibles.append(c)
+        else:
+            plan.decisiones.append((c, _veredicto(ResultadoMatch.PARCIAL, motivo[0], motivo[1], c, reglas)))
+    lineas = [
+        CandidatoReporte(id=x.id, periodo=x.periodo, rfc_agencia=x.rfc_agencia,
+                         comision_centavos=x.comision_centavos, boletos=x.boletos,
+                         conciliado_con=ocupadas.get(x.id), clave=x.clave)
+        for x in reportes
+    ]
+    veredictos = repartir(elegibles, lineas, reglas)
+    plan.decisiones += [(c, veredictos[c.uuid]) for c in elegibles]
     return plan
 
 
-def conciliar_cfdi(
-    db: Session,
-    cfdi: Cfdi,
-    *,
-    tolerancia_centavos: int,
-    tolerancia_porcentaje: float | Decimal,
-) -> Conciliacion:
-    """Concilia un CFDI ya validado y deja el veredicto persistido (sin commit).
-
-    Crea la conciliación o REEMPLAZA la existente: al re-conciliar de forma
-    automática se limpia la resolución manual previa, porque el veredicto
-    vuelve a ser del motor.
-
-    Lanza `TransicionInvalida` si el CFDI no pasó la validación fiscal
-    (RECHAZADO) o aún no se dictamina (RECIBIDO): sin esto, un comprobante
-    rechazado podía terminar CONCILIADO.
-
-    Invariantes entre corridas: una aceptación MANUAL no la sobrescribe el motor
-    (se devuelve tal cual) y un CFDI CONCILIADO que con estas reglas dejaría de
-    estarlo lanza `ReduceLoConciliado` sin cambiar nada.
-
-    En PostgreSQL los reportes candidatos se leen con `FOR UPDATE`: dos cargas
-    simultáneas que cuadran con el mismo reporte se serializan y la segunda ve
-    que el reporte ya concilia a la primera.
-    """
-    exigir_estado(cfdi, "conciliar")
-    conciliacion = _conciliacion_de(db, cfdi)
-    if (
-        cfdi.estado is EstadoCfdi.CONCILIADO
-        and conciliacion is not None
-        and conciliacion.metodo is MetodoMatch.MANUAL
-    ):
-        return conciliacion
-
-    reportes = (
-        db.execute(
-            select(ReporteVenta)
-            .where(
-                ReporteVenta.periodo == cfdi.periodo,
-                ReporteVenta.rfc_agencia == cfdi.rfc_emisor,
-            )
-            .order_by(ReporteVenta.id)
-            .with_for_update()
-        )
-        .scalars()
-        .all()
-    )
-    consumidos = consumidores_de(db, [r.id for r in reportes], excepto_cfdi_id=cfdi.id)
-    candidatos = [
-        CandidatoReporte(
-            id=r.id,
-            periodo=r.periodo,
-            rfc_agencia=r.rfc_agencia,
-            comision_centavos=r.comision_centavos,
-            boletos=r.boletos,
-            conciliado_con=consumidos.get(r.id),
-        )
-        for r in reportes
-    ]
-
-    veredicto = conciliar(
-        cfdi.total_centavos,
-        cfdi.periodo,
-        cfdi.rfc_emisor,
-        candidatos,
-        tolerancia_centavos=tolerancia_centavos,
-        tolerancia_porcentaje=tolerancia_porcentaje,
-    )
-    if cfdi.estado is EstadoCfdi.CONCILIADO and veredicto.resultado is not ResultadoMatch.MATCH:
-        raise ReduceLoConciliado(
-            f"Re-conciliar el CFDI {cfdi.uuid} lo sacaría de CONCILIADO ({veredicto.regla.value}: "
-            f"{veredicto.motivo}). No se cambió nada."
-        )
-    return aplicar_veredicto(db, cfdi, veredicto, conciliacion)
+# --------------------------------------------------------------------------- #
+# Sobre la base (sin commit)
+# --------------------------------------------------------------------------- #
 
 
-def _conciliacion_de(db: Session, cfdi: Cfdi) -> Conciliacion | None:
-    if cfdi.conciliacion is not None or cfdi.id is None:
-        return cfdi.conciliacion
-    return db.execute(select(Conciliacion).where(Conciliacion.cfdi_id == cfdi.id)).scalar_one_or_none()
-
-
-def consumidores_de(
-    db: Session, reporte_ids: Sequence[int], *, excepto_cfdi_id: int | None = None
-) -> dict[int, str]:
-    """{reporte_id: UUID del CFDI CONCILIADO contra él}, sin contar a `excepto_cfdi_id`.
-
-    Con la lista vacía no consulta: `IN ()` lo traduce cada motor a su manera y no hace falta preguntar.
-    """
-    if not reporte_ids:
-        return {}
-    consulta = (
-        select(Conciliacion.reporte_id, Cfdi.uuid)
-        .join(Cfdi, Cfdi.id == Conciliacion.cfdi_id)
-        .where(Conciliacion.reporte_id.in_(list(reporte_ids)), Cfdi.estado == EstadoCfdi.CONCILIADO)
-        .order_by(Cfdi.id)
-    )
-    if excepto_cfdi_id is not None:
-        consulta = consulta.where(Cfdi.id != excepto_cfdi_id)
-    consumidos: dict[int, str] = {}
-    for reporte_id, uuid in db.execute(consulta):
-        consumidos.setdefault(reporte_id, uuid)
-    return consumidos
-
-
-def aplicar_veredicto(
-    db: Session,
-    cfdi: Cfdi,
-    veredicto: VeredictoConciliacion,
-    conciliacion: Conciliacion | None = None,
-) -> Conciliacion:
+def aplicar_veredicto(db: Session, cfdi: Cfdi, veredicto: VeredictoConciliacion) -> Conciliacion:
     """Persiste el veredicto del motor y mueve el estado del CFDI (sin commit)."""
-    if conciliacion is None:
-        conciliacion = _conciliacion_de(db, cfdi)
-    if conciliacion is None:
-        # Se enlaza por relación (no por id) para que funcione aun si el CFDI
-        # todavía no tiene PK asignada.
-        conciliacion = Conciliacion(cfdi=cfdi)
-
+    conciliacion = cfdi.conciliacion or Conciliacion(cfdi=cfdi)
     conciliacion.resultado = veredicto.resultado
     conciliacion.reporte_id = veredicto.reporte_id
     conciliacion.diferencia_centavos = veredicto.diferencia_centavos
     conciliacion.motivo = veredicto.motivo
     conciliacion.regla = veredicto.regla.value
+    conciliacion.monto_comparado_centavos = veredicto.monto_comparado_centavos
+    conciliacion.base_comparacion = veredicto.base
     conciliacion.metodo = MetodoMatch.AUTOMATICO
     conciliacion.resuelta_por_id = None
     conciliacion.nota_resolucion = None
     conciliacion.conciliada_en = utcnow()
-
-    cfdi.estado = (
-        EstadoCfdi.CONCILIADO
-        if veredicto.resultado is ResultadoMatch.MATCH
-        else EstadoCfdi.EN_EXCEPCION
-    )
-
+    cfdi.estado = E.CONCILIADO if veredicto.resultado is ResultadoMatch.MATCH else E.EN_EXCEPCION
     db.add(conciliacion)
     db.flush()
     return conciliacion
@@ -462,32 +534,108 @@ def resolver_manual(
     usuario_id: int,
     nota: str,
     aceptar: bool,
+    linea: ReporteVenta | None = None,
 ) -> Conciliacion:
     """Cierra una excepción con criterio humano (sin commit).
 
-    `aceptar=True`  → se da por conciliado: resultado MATCH y CFDI CONCILIADO.
-    `aceptar=False` → se RESPETA el veredicto del motor y el CFDI se queda en
-    excepción; la nota explica por qué no procede.
-
-    En ambos casos queda registrado quién resolvió y con qué nota: es lo que
-    después se cruza contra la bitácora de auditoría.
-
-    Lanza `TransicionInvalida` si el CFDI no está EN_EXCEPCION: resolver «no
-    aceptar» sobre un CFDI ya conciliado lo regresaba a la cola con resultado
-    MATCH, un estado incoherente.
+    `aceptar=True`  → se da por conciliado: resultado MATCH y CFDI CONCILIADO. Con `linea` (p. ej. al
+    resolver un EMPATE) el analista dice CUÁL línea ampara: debe ser de su agencia, periodo y signo, y estar
+    libre; la diferencia se recalcula contra ella.
+    `aceptar=False` → se RESPETA el veredicto del motor y el CFDI se queda en excepción.
+    En ambos casos queda quién resolvió y con qué nota. Lanza `TransicionInvalida` si no está EN_EXCEPCION.
     """
     exigir_estado(conciliacion.cfdi, "resolver")
+    if linea is not None and not aceptar:
+        raise ValueError("Sólo al aceptar se elige la línea que ampara.")
+    if aceptar and (linea or conciliacion.reporte) is not None:
+        # Aceptar contra una línea que ya ampara otro CFDI sería el pago doble que K4 señala.
+        _exigir_linea_libre(db, conciliacion, linea or conciliacion.reporte)
+    if linea is not None:
+        monto = conciliacion.monto_comparado_centavos or conciliacion.cfdi.base_centavos
+        conciliacion.reporte_id = linea.id
+        conciliacion.diferencia_centavos = monto - abs(linea.comision_centavos)
     conciliacion.metodo = MetodoMatch.MANUAL
     conciliacion.resuelta_por_id = usuario_id
     conciliacion.nota_resolucion = nota
     conciliacion.conciliada_en = utcnow()
-
     if aceptar:
         conciliacion.resultado = ResultadoMatch.MATCH
-        conciliacion.cfdi.estado = EstadoCfdi.CONCILIADO
+        conciliacion.cfdi.estado = E.CONCILIADO
     else:
-        conciliacion.cfdi.estado = EstadoCfdi.EN_EXCEPCION
-
+        conciliacion.cfdi.estado = E.EN_EXCEPCION
     db.add(conciliacion)
     db.flush()
     return conciliacion
+
+
+class LineaNoDisponible(ValueError):
+    """La línea elegida a mano no es de la agencia, periodo o signo del CFDI, o ya la ampara otro."""
+
+
+def _exigir_linea_libre(db: Session, conciliacion: Conciliacion, linea: ReporteVenta) -> None:
+    cfdi = conciliacion.cfdi
+    vista = CfdiEnCorrida(id=cfdi.id, uuid=cfdi.uuid, periodo=cfdi.periodo, rfc_emisor=cfdi.rfc_emisor,
+                          total_centavos=cfdi.total_centavos, estado=cfdi.estado, tipo=cfdi.tipo_comprobante)
+    candidata = CandidatoReporte(id=linea.id, periodo=linea.periodo, rfc_agencia=linea.rfc_agencia,
+                                 comision_centavos=linea.comision_centavos)
+    if not _compatible(vista, candidata):
+        raise LineaNoDisponible(f"La línea {linea.clave} no es de la agencia, el periodo o el signo del "
+                                "CFDI.")
+    ocupada = db.scalar(select(Cfdi.uuid).join(Conciliacion, Conciliacion.cfdi_id == Cfdi.id).where(
+        Conciliacion.reporte_id == linea.id, Cfdi.estado == E.CONCILIADO, Cfdi.id != cfdi.id))
+    if ocupada:
+        raise LineaNoDisponible(f"La línea {linea.clave} ya la ampara el CFDI {ocupada}.")
+
+
+def dar_de_baja(db: Session, conciliacion: Conciliacion, *, usuario_id: int, motivo: str) -> Conciliacion:
+    """Una persona, con su nombre y un motivo, saca de CONCILIADO un par vigente (reducción LEGÍTIMA).
+
+    El CFDI vuelve a EN_EXCEPCION con la regla BAJA_MANUAL y su línea queda libre; el motor no lo vuelve a
+    conciliar solo (lo decide una persona con `resolver_manual`).
+    """
+    exigir_estado(conciliacion.cfdi, "baja")
+    if len(motivo.strip()) < 5:
+        raise ValueError("La baja exige un motivo (mínimo 5 caracteres).")
+    conciliacion.resultado = ResultadoMatch.PARCIAL
+    conciliacion.regla = R.BAJA_MANUAL.value
+    conciliacion.metodo = MetodoMatch.MANUAL
+    conciliacion.resuelta_por_id = usuario_id
+    conciliacion.nota_resolucion = motivo.strip()[:500]
+    conciliacion.conciliada_en = utcnow()
+    conciliacion.cfdi.estado = E.EN_EXCEPCION
+    db.add(conciliacion)
+    db.flush()
+    return conciliacion
+
+
+def cancelar_cfdi(db: Session, cfdi: Cfdi, *, motivo: str) -> Cfdi:
+    """Cancelación ante el SAT: el CFDI deja de amparar y su línea vuelve a pendiente (reducción LEGÍTIMA).
+
+    La conciliación se conserva como rastro (regla CANCELADO_SAT, con la línea que amparaba) pero ya no
+    cuenta: sólo un CFDI CONCILIADO ocupa una línea. Lanza `TransicionInvalida` desde RECHAZADO o CANCELADO.
+    """
+    exigir_estado(cfdi, "cancelar")
+    cfdi.estado = E.CANCELADO
+    cfdi.motivo_estado = f"Cancelado ante el SAT: {motivo.strip()}"[:300]
+    if cfdi.conciliacion is not None:
+        c = cfdi.conciliacion
+        linea = f"; la línea {c.reporte_id} vuelve a pendiente" if c.reporte_id is not None else ""
+        c.resultado = ResultadoMatch.NO_MATCH
+        c.regla = R.CANCELADO_SAT.value
+        c.motivo = f"Cancelado ante el SAT: {motivo.strip()}{linea}."[:LARGO_MAX_MOTIVO]
+        c.conciliada_en = utcnow()
+        db.add(c)
+    db.add(cfdi)
+    db.flush()
+    return cfdi
+
+
+def cancelar_por_id(db: Session, cfdi_id: int, *, motivo: str) -> Cfdi | None:
+    """Cancela leyendo la fila del CFDI con FOR UPDATE (y fresca): si una corrida del periodo está en curso,
+    espera a que termine y ve su conciliación. Sin el candado, la cancelación pisaba el estado pero dejaba
+    la conciliación recién creada por la corrida como MATCH. Devuelve None si el CFDI no existe."""
+    cfdi = db.get(Cfdi, cfdi_id, with_for_update=True, populate_existing=True)
+    if cfdi is None:
+        return None
+    db.refresh(cfdi, attribute_names=["conciliacion"])
+    return cancelar_cfdi(db, cfdi, motivo=motivo)

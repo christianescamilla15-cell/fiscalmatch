@@ -1,9 +1,15 @@
 """Carga y consulta de CFDIs de comisión.
 
-El flujo de alta es: parsear el XML → validarlo fiscalmente → si pasa, guardar
-y conciliar contra el reporte de venta del periodo. Un CFDI rechazado también
-se persiste con su desglose de reglas: la evidencia de lo que no cuadró es
-parte del expediente de auditoría.
+El flujo de alta es: parsear el XML → validarlo fiscalmente → guardarlo. La
+conciliación NO ocurre aquí: la hace la corrida del periodo (`POST
+/api/periodos/{periodo}/conciliar`), que decide por conjuntos y así no depende
+del orden en que llegan los comprobantes. Un CFDI rechazado también se persiste
+con su desglose de reglas; uno de tipo P o T queda NO_CONCILIABLE con su motivo.
+
+Ingesta idempotente por UUID: el mismo UUID otra vez responde 409 y no cambia
+nada; pero si lo que existía era un REGISTRO PREVIO (metadatos, sin XML), el
+original lo sustituye en el MISMO registro y conserva sus relaciones
+(cancelación registrada, bitácora, relaciones que apuntan a su UUID).
 """
 from __future__ import annotations
 
@@ -18,6 +24,7 @@ from app.core.config import get_settings
 from app.domain.models import (
     Agencia,
     Cfdi,
+    CfdiRelacion,
     Conciliacion,
     EstadoCfdi,
     ResultadoMatch,
@@ -25,8 +32,14 @@ from app.domain.models import (
     Usuario,
     Validacion,
 )
-from app.services.conciliacion import conciliar_cfdi, periodo_de
-from app.services.validacion import ErrorParseoCfdi, aprobado, parsear_cfdi, validar
+from app.services.conciliacion import periodo_de
+from app.services.validacion import (
+    TIPOS_NO_CONCILIABLES,
+    ErrorParseoCfdi,
+    aprobado,
+    parsear_cfdi,
+    validar,
+)
 
 router = APIRouter(prefix="/api/cfdis", tags=["cfdis"])
 
@@ -79,7 +92,9 @@ def _obtener_cfdi(db: Session, cfdi_id: int, usuario: Usuario) -> Cfdi:
     response_model=CfdiDetalleOut,
     status_code=status.HTTP_201_CREATED,
     summary="Cargar un CFDI de comisión",
-    responses=respuestas_error(400, 401, 403, 409, 422),
+    responses={200: {"model": CfdiDetalleOut, "description": "El original sustituyó a un registro previo "
+                      "(metadatos) con el mismo UUID: mismo registro, mismas relaciones"},
+               **respuestas_error(400, 401, 403, 409, 422)},
 )
 @router.post(
     "/",
@@ -89,10 +104,11 @@ def _obtener_cfdi(db: Session, cfdi_id: int, usuario: Usuario) -> Cfdi:
 )
 def cargar_cfdi(
     db: SesionBD,
+    respuesta: Response,
     archivo: UploadFile = File(..., description="XML del CFDI 4.0"),
     usuario: Usuario = Depends(puede_cargar),
 ) -> Cfdi:
-    """Recibe el XML, lo valida fiscalmente y —si pasa— lo concilia."""
+    """Recibe el XML, lo valida fiscalmente y lo archiva; la corrida del periodo lo concilia."""
     config = get_settings()
     nombre_archivo = (archivo.filename or "").strip()
     if not nombre_archivo.lower().endswith(".xml"):
@@ -148,7 +164,8 @@ def cargar_cfdi(
     # el mismo folio reenviado en minúsculas es el mismo CFDI, no uno nuevo. Como lo
     # guardado ya está normalizado, la búsqueda usa el índice único tal cual.
     uuid = parseado.uuid.strip().upper()
-    if db.scalar(select(Cfdi.id).where(Cfdi.uuid == uuid)) is not None:
+    previo = db.scalar(select(Cfdi).where(Cfdi.uuid == uuid)) if uuid else None
+    if previo is not None and (previo.origen != "METADATOS" or previo.rfc_emisor != rfc_emisor):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"El CFDI con UUID {uuid} ya fue cargado",
@@ -162,33 +179,64 @@ def cargar_cfdi(
         rfcs_agencias_registradas=set(
             db.scalars(select(Agencia.rfc).where(Agencia.activa.is_(True)))
         ),
-        uuids_existentes=set(db.scalars(select(Cfdi.uuid))),
+        uuids_existentes=set(db.scalars(select(Cfdi.uuid).where(Cfdi.uuid != uuid))) if previo
+        else set(db.scalars(select(Cfdi.uuid))),
+        nombre_receptor_esperado=config.nombre_receptor_esperado,
+        regimen_receptor_esperado=config.regimen_receptor_esperado,
+        cp_receptor_esperado=config.cp_receptor_esperado,
     )
     paso = aprobado(resultados)
+    tipo = parseado.tipo_comprobante.strip().upper()
+    if not paso:
+        estado, motivo_estado = EstadoCfdi.RECHAZADO, ""
+    elif tipo in TIPOS_NO_CONCILIABLES:
+        estado = EstadoCfdi.NO_CONCILIABLE
+        motivo_estado = (f"TipoDeComprobante {tipo}: es válido, pero no ampara una comisión ni una "
+                         "devolución; no se concilia.")
+    else:
+        estado, motivo_estado = EstadoCfdi.VALIDADO, ""
+    if previo is not None and previo.estado is EstadoCfdi.CANCELADO:
+        # La cancelación registrada sobre el previo se CONSERVA: el original no la deshace.
+        estado, motivo_estado = EstadoCfdi.CANCELADO, previo.motivo_estado
 
     # 4) Persistencia -------------------------------------------------------
-    cfdi = Cfdi(
-        uuid=uuid,
-        rfc_emisor=rfc_emisor,
-        rfc_receptor=parseado.rfc_receptor.strip().upper(),
-        serie=parseado.serie,
-        folio=parseado.folio,
-        fecha_emision=parseado.fecha_emision,
+    datos = {
+        "uuid": uuid,
+        "rfc_emisor": rfc_emisor,
+        "rfc_receptor": parseado.rfc_receptor.strip().upper(),
+        "serie": parseado.serie,
+        "folio": parseado.folio,
+        "fecha_emision": parseado.fecha_emision,
         # El periodo se deriva de la fecha del comprobante y no se le pide a quien
         # carga: un dato capturado a mano es un dato que puede no cuadrar.
-        periodo=periodo_de(parseado.fecha_emision),
-        subtotal_centavos=parseado.subtotal_centavos,
-        impuestos_centavos=parseado.impuestos_centavos,
-        total_centavos=parseado.total_centavos,
-        moneda=parseado.moneda,
-        no_certificado=parseado.no_certificado or None,
-        xml_original=texto,
-        nombre_archivo=nombre_archivo[:255],
-        estado=EstadoCfdi.VALIDADO if paso else EstadoCfdi.RECHAZADO,
-        agencia_id=agencia.id,
-        cargado_por_id=usuario.id,
-    )
-    db.add(cfdi)
+        "periodo": periodo_de(parseado.fecha_emision),
+        "subtotal_centavos": parseado.subtotal_centavos,
+        "impuestos_centavos": parseado.impuestos_centavos,
+        "total_centavos": parseado.total_centavos,
+        "moneda": parseado.moneda,
+        "no_certificado": parseado.no_certificado or None,
+        "tipo_comprobante": tipo[:1] or "I",
+        "descuento_centavos": parseado.descuento_centavos,
+        "retenciones_centavos": parseado.retenciones_centavos + parseado.retenciones_locales_centavos,
+        "metodo_pago": parseado.metodo_pago[:3],
+        "forma_pago": parseado.forma_pago[:2],
+        "origen": "XML",
+        "motivo_estado": motivo_estado,
+        "xml_original": texto,
+        "nombre_archivo": nombre_archivo[:255],
+        "estado": estado,
+        "agencia_id": agencia.id,
+        "cargado_por_id": usuario.id,
+    }
+    if previo is None:
+        cfdi = Cfdi(**datos)
+        db.add(cfdi)
+    else:
+        cfdi = previo                    # el MISMO registro: conserva id, bitácora y relaciones
+        for campo, valor in datos.items():
+            setattr(cfdi, campo, valor)
+        for anterior in list(cfdi.validaciones):
+            db.delete(anterior)
     try:
         db.flush()
     except IntegrityError as exc:  # carrera contra otra carga del mismo UUID
@@ -197,6 +245,12 @@ def cargar_cfdi(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"El CFDI con UUID {uuid} ya fue cargado",
         ) from exc
+
+    for tipo_relacion, uuid_relacionado in parseado.relacionados:
+        if not any(r.uuid_relacionado == uuid_relacionado and r.tipo_relacion == tipo_relacion
+                   for r in cfdi.relaciones):
+            cfdi.relaciones.append(CfdiRelacion(tipo_relacion=tipo_relacion,
+                                                uuid_relacionado=uuid_relacionado))
 
     for resultado in resultados:
         db.add(
@@ -214,24 +268,18 @@ def cargar_cfdi(
     registrar_auditoria(
         db,
         usuario,
-        "CARGA_CFDI",
+        "SUSTITUCION_PREVIO" if previo is not None else "CARGA_CFDI",
         "Cfdi",
         cfdi.id,
         detalle=(
-            f"{nombre_archivo} · UUID {uuid} · "
-            f"{'validado' if paso else 'rechazado'} · {len(fallidas)} regla(s) fallida(s)"
+            f"{nombre_archivo} · UUID {uuid} · {estado.value.lower()} · "
+            f"{len(fallidas)} regla(s) fallida(s)"
+            + (" · el original sustituye al registro previo" if previo is not None else "")
         ),
     )
-
-    # 5) Conciliación automática (sólo si pasó la validación fiscal) --------
-    if paso:
-        conciliar_cfdi(
-            db,
-            cfdi,
-            tolerancia_centavos=config.tolerancia_centavos,
-            tolerancia_porcentaje=config.tolerancia_porcentaje,
-        )
     db.commit()
+    if previo is not None:
+        respuesta.status_code = status.HTTP_200_OK
 
     # 6) Rechazo: el comprobante queda archivado con su evidencia.
     if not paso:

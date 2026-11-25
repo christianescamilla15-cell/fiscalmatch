@@ -1,16 +1,18 @@
 """Carga del reporte de venta del periodo: cuadre interno, idempotencia y conflictos.
 
-El sistema de ventas manda, por periodo, un ENCABEZADO (total de comisión y número de líneas) y las LÍNEAS
-(una por agencia). Antes de guardar nada:
+El sistema de ventas manda, por periodo, un ENCABEZADO (total de comisión y número de líneas) y las LÍNEAS.
+Una agencia puede tener varias: su comisión (positiva, la ampara un CFDI I) y devoluciones o ajustes
+(negativas, las ampara una nota de crédito E); una línea en cero no la ampara nada. Cada línea lleva la
+CLAVE con la que la identifica el sistema de ventas (si no la manda, se deriva: RFC#n). Antes de guardar:
 
 * `descuadres_del_reporte()` (pura) exige que la suma de las líneas sea el total declarado y que el número de
   líneas sea el declarado. Si no cuadra, se rechaza el reporte completo: un archivo truncado o duplicado no
   entra a medias.
 * La `huella` (sha256 del contenido canónico) hace la carga idempotente: el mismo reporte recargado, aunque
   cambie su referencia o el orden de las líneas, devuelve la carga original y no duplica nada.
-* Una línea de una agencia que YA tiene comisión en el periodo (de otra carga) es un conflicto: el reporte se
-  rechaza completo. Corregir o reemplazar una comisión que quizá ya se concilió no lo decide una carga, y así
-  la suma de las líneas del periodo siempre es la suma de lo que declararon sus cargas.
+* Una línea cuya clave YA existe en el periodo (de otra carga) es un conflicto: el reporte se rechaza
+  completo. Corregir o reemplazar una línea que quizá ya se concilió no lo decide una carga, y así la suma de
+  las líneas del periodo siempre es la suma de lo que declararon sus cargas.
 
 No hace commit: la transacción la cierra quien llama.
 """
@@ -51,6 +53,7 @@ class LineaReporte:
     rfc_agencia: str
     comision_centavos: int
     boletos: int = 0
+    clave: str = ""
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,16 @@ def _rfc(linea: LineaReporte) -> str:
     return linea.rfc_agencia.strip().upper()
 
 
+def claves(reporte: ReporteDeclarado) -> list[str]:
+    """Clave de cada línea: la del sistema de ventas o, si no viene, RFC#n (n-ésima línea de la agencia)."""
+    vistas: Counter[str] = Counter()
+    resultado = []
+    for linea in reporte.lineas:
+        vistas[_rfc(linea)] += 1
+        resultado.append(linea.clave.strip() or f"{_rfc(linea)}#{vistas[_rfc(linea)]}")
+    return resultado
+
+
 def descuadres_del_reporte(reporte: ReporteDeclarado) -> list[str]:
     """Cuadres internos del reporte. Vacía si cuadra; si no, un motivo legible por descuadre."""
     descuadres = []
@@ -88,12 +101,9 @@ def descuadres_del_reporte(reporte: ReporteDeclarado) -> list[str]:
         descuadres.append(
             f"Llegaron {len(reporte.lineas)} línea(s) y el encabezado declara {reporte.lineas_declaradas}."
         )
-    repetidas = sorted(rfc for rfc, n in Counter(_rfc(linea) for linea in reporte.lineas).items() if n > 1)
+    repetidas = sorted(clave for clave, n in Counter(claves(reporte)).items() if n > 1)
     if repetidas:
-        descuadres.append(f"Agencia(s) con más de una línea en el periodo: {', '.join(repetidas)}.")
-    negativas = sorted(_rfc(linea) for linea in reporte.lineas if linea.comision_centavos < 0)
-    if negativas:
-        descuadres.append(f"Comisión negativa para: {', '.join(negativas)}.")
+        descuadres.append(f"Clave(s) de línea repetida(s) en el reporte: {', '.join(repetidas)}.")
     return descuadres
 
 
@@ -102,7 +112,8 @@ def huella_del_reporte(reporte: ReporteDeclarado) -> str:
 
     La referencia NO entra: el mismo contenido con otro nombre de archivo es el mismo reporte.
     """
-    lineas = sorted(f"{_rfc(linea)}|{linea.comision_centavos}|{linea.boletos}" for linea in reporte.lineas)
+    lineas = sorted(f"{clave}|{_rfc(linea)}|{linea.comision_centavos}|{linea.boletos}"
+                    for clave, linea in zip(claves(reporte), reporte.lineas, strict=True))
     encabezado = [reporte.periodo.strip(), str(reporte.total_declarado_centavos)]
     canonico = "\n".join([*encabezado, str(reporte.lineas_declaradas), *lineas])
     return hashlib.sha256(canonico.encode("utf-8")).hexdigest()
@@ -129,16 +140,13 @@ def cargar_reporte(db: Session, reporte: ReporteDeclarado, *, actor: str) -> Res
     if previa is not None:
         return ResultadoCarga(carga=previa, nueva=False)
 
-    existentes = {
-        r.rfc_agencia.strip().upper(): r
-        for r in db.scalars(select(ReporteVenta).where(ReporteVenta.periodo == periodo))
-    }
+    existentes = {r.clave: r for r in db.scalars(select(ReporteVenta).where(ReporteVenta.periodo == periodo))}
     conflictos = [
-        f"{_rfc(linea)} ya tiene en {periodo} una comisión de {existentes[_rfc(linea)].comision_centavos} "
-        f"centavos (reporte {existentes[_rfc(linea)].referencia or existentes[_rfc(linea)].id}); "
-        f"este reporte trae {linea.comision_centavos}"
-        for linea in reporte.lineas
-        if _rfc(linea) in existentes
+        f"la línea {clave} ({_rfc(linea)}) ya existe en {periodo} con {existentes[clave].comision_centavos} "
+        f"centavos (reporte {existentes[clave].referencia or existentes[clave].id}); este reporte trae "
+        f"{linea.comision_centavos}"
+        for clave, linea in zip(claves(reporte), reporte.lineas, strict=True)
+        if clave in existentes
     ]
     if conflictos:
         raise ReporteEnConflicto(conflictos)
@@ -151,12 +159,13 @@ def cargar_reporte(db: Session, reporte: ReporteDeclarado, *, actor: str) -> Res
         total_declarado_centavos=reporte.total_declarado_centavos,
         cargada_por=actor,
     )
-    db.add(carga)
-    for linea in reporte.lineas:
-        db.add(ReporteVenta(periodo=periodo, rfc_agencia=_rfc(linea),
-                            comision_centavos=linea.comision_centavos, boletos=linea.boletos,
-                            referencia=reporte.referencia[:60]))
     try:
+        db.add(carga)
+        db.flush()
+        for clave, linea in zip(claves(reporte), reporte.lineas, strict=True):
+            db.add(ReporteVenta(periodo=periodo, rfc_agencia=_rfc(linea), clave=clave[:80], carga_id=carga.id,
+                                comision_centavos=linea.comision_centavos, boletos=linea.boletos,
+                                referencia=reporte.referencia[:60]))
         db.flush()
     except IntegrityError:
         db.rollback()

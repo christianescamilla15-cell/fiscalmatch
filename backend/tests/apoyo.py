@@ -20,7 +20,9 @@ from generar_cfdi import (  # noqa: E402
     construir_cfdi_xml,
 )
 
-__all__ = ["ConceptoXml", "RetencionXml", "cargar", "nuevo_uuid", "total_de", "xml_cfdi", "xml_variante"]
+__all__ = ["ConceptoXml", "RetencionXml", "cargar", "conciliar_periodo_api", "linea", "nuevo_uuid",
+           "total_de",
+           "xml_cfdi", "xml_variante"]
 
 #: RFC de la empresa receptora con el que corre la suite (se fuerza en conftest.py).
 RFC_RECEPTOR = "FMA240101AB1"
@@ -45,6 +47,8 @@ def xml_cfdi(
     version: str = "4.0",
     moneda: str = "MXN",
     folio: str = "1",
+    metodo_pago: str = "PUE",
+    forma_pago: str = "03",
 ) -> str:
     """CFDI 4.0 sintético. Por omisión es válido y cuadra: total = subtotal + IVA 16 %.
 
@@ -70,6 +74,8 @@ def xml_cfdi(
         no_certificado=NO_CERTIFICADO,
         version=version,
         moneda=moneda,
+        metodo_pago=metodo_pago,
+        forma_pago=forma_pago,
     )
     if fecha != sin_zona:
         xml = xml.replace(f' Fecha="{sin_zona}"', f' Fecha="{fecha}"', 1)
@@ -122,3 +128,23 @@ def cargar(cliente, encabezados: dict[str, str], xml: str, nombre: str = "cfdi.x
         files={"archivo": (nombre, xml.encode("utf-8"), "application/xml")},
         headers=encabezados,
     )
+
+
+def conciliar_periodo_api(cliente, encabezados: dict[str, str], periodo: str = "2026-09-P1") -> dict:
+    """Corre la corrida del periodo por la API (como el analista): la carga ya no concilia sola."""
+    respuesta = cliente.post(f"/api/periodos/{periodo}/conciliar", headers=encabezados)
+    assert respuesta.status_code in (200, 409), respuesta.text
+    return respuesta.json()
+
+
+def linea(bd, comision_centavos: int, *, rfc: str = RFC_ALFA, periodo: str = "2026-09-P1", clave: str = ""):
+    """Una línea del reporte de venta insertada directo (fuera del cargador), con su clave si se da."""
+    from app.domain.models import ReporteVenta
+
+    datos = {"periodo": periodo, "rfc_agencia": rfc, "comision_centavos": comision_centavos}
+    if clave:
+        datos["clave"] = clave
+    fila = ReporteVenta(**datos)
+    bd.add(fila)
+    bd.flush()
+    return fila

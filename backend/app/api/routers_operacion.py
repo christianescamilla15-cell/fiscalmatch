@@ -19,19 +19,25 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import SesionBD, UsuarioActual, registrar_auditoria, requiere_rol
 from app.api.schemas import (
     PATRON_PERIODO,
+    BajaIn,
+    CancelacionIn,
     CargaReporteOut,
+    CfdiDetalleOut,
     CfdiOut,
     ConciliacionOut,
     CorridaOut,
     EventoAuditoriaOut,
+    PrevioIn,
     ReporteVentaIn,
     ResolverIn,
+    RestaurarIn,
     ResumenOut,
     formatear_centavos,
     respuestas_error,
 )
 from app.core.config import get_settings
 from app.domain.models import (
+    Agencia,
     Cfdi,
     Conciliacion,
     CorridaConciliacion,
@@ -41,8 +47,16 @@ from app.domain.models import (
     ResultadoMatch,
     Rol,
 )
-from app.services.conciliacion import TransicionInvalida, resolver_manual
-from app.services.corridas import DETENIDA, conciliar_periodo
+from app.services.conciliacion import (
+    LineaNoDisponible,
+    ReglasConciliacion,
+    TransicionInvalida,
+    cancelar_por_id,
+    dar_de_baja,
+    periodo_de,
+    resolver_manual,
+)
+from app.services.corridas import DETENIDA, SinCorridaAnterior, conciliar_periodo, restaurar_corrida
 from app.services.reportes import (
     LineaReporte,
     ReporteDeclarado,
@@ -68,7 +82,12 @@ ENCABEZADOS_CSV = ["uuid", "rfc_emisor", "periodo", "total", "resultado", "difer
 
 
 def motivo_de(cfdi: Cfdi, conciliacion: Conciliacion | None) -> str:
-    """Por qué quedó así: la regla del motor, o las reglas fiscales reprobadas (unidas por +)."""
+    """Por qué quedó así: la regla que decidió, TIPO_NO_CONCILIABLE (P/T), CANCELADO_SAT, o las reglas
+    fiscales reprobadas (unidas por +)."""
+    if cfdi.estado is EstadoCfdi.CANCELADO:
+        return "CANCELADO_SAT"
+    if cfdi.estado is EstadoCfdi.NO_CONCILIABLE:
+        return "TIPO_NO_CONCILIABLE"
     if conciliacion is not None:
         return conciliacion.regla
     reprobadas = {v.regla for v in cfdi.validaciones if not v.aprobada}
@@ -124,6 +143,12 @@ def resolver_excepcion(
             detail=f"No existe la conciliación {conciliacion_id}",
         )
 
+    linea = None
+    if datos.reporte_id is not None:
+        linea = db.get(ReporteVenta, datos.reporte_id)
+        if linea is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail=f"No existe la línea {datos.reporte_id}")
     try:
         resolver_manual(
             db,
@@ -131,12 +156,16 @@ def resolver_excepcion(
             usuario_id=usuario.id,
             nota=datos.nota,
             aceptar=datos.aceptar,
+            linea=linea,
         )
-    except TransicionInvalida as exc:
-        # Sólo se resuelve una excepción abierta; nada cambió, así que no hay
+    except (TransicionInvalida, LineaNoDisponible) as exc:
+        # Sólo se resuelve una excepción abierta (y con una línea libre); nada cambió, así que no hay
         # nada que auditar ni que confirmar.
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     registrar_auditoria(
         db,
         usuario,
@@ -348,7 +377,7 @@ def cargar_reporte_venta(
         periodo=datos.periodo, referencia=datos.referencia,
         total_declarado_centavos=datos.total_declarado_centavos, lineas_declaradas=datos.lineas_declaradas,
         lineas=tuple(LineaReporte(rfc_agencia=linea.rfc_agencia, comision_centavos=linea.comision_centavos,
-                                  boletos=linea.boletos) for linea in datos.lineas),
+                                  boletos=linea.boletos, clave=linea.clave) for linea in datos.lineas),
     )
     try:
         resultado = cargar_reporte(db, reporte, actor=usuario.email)
@@ -389,16 +418,14 @@ def conciliar_un_periodo(
     usuario: UsuarioActual,
     periodo: str = Path(pattern=PATRON_PERIODO, description='Ej. "2026-09-P1"'),
 ) -> CorridaConciliacion:
-    """Vuelve a pasar por el motor los comprobantes del periodo con las tolerancias vigentes.
+    """Concilia el periodo con las reglas vigentes (tolerancias, base de comparación, banderas).
 
-    Si eso sacaría de CONCILIADO a algún comprobante, no aplica nada y responde 409 con la corrida
-    DETENIDA (que queda registrada con la lista de lo que se perdería).
+    Los pares vigentes se conservan si el CFDI todavía puede amparar su línea. Si una REGLA sacaría de
+    CONCILIADO a alguno que sigue vigente, no aplica nada y responde 409 con la corrida DETENIDA (registrada
+    con la lista). Las cancelaciones y las bajas hechas por personas no la detienen: se informan.
     """
-    config = get_settings()
-    corrida = conciliar_periodo(
-        db, periodo, tolerancia_centavos=config.tolerancia_centavos,
-        tolerancia_porcentaje=config.tolerancia_porcentaje, actor=usuario.email,
-    )
+    corrida = conciliar_periodo(db, periodo, reglas=ReglasConciliacion.desde(get_settings()),
+                                actor=usuario.email)
     registrar_auditoria(
         db, usuario, "CORRIDA_CONCILIACION", "CorridaConciliacion", corrida.id,
         detalle=(f"{periodo} · {corrida.estado} · {corrida.conciliados} conciliado(s) de "
@@ -425,3 +452,121 @@ def listar_corridas(
     if periodo:
         consulta = consulta.where(CorridaConciliacion.periodo == periodo)
     return list(db.scalars(consulta).all())
+
+
+@router.post(
+    "/periodos/{periodo}/restaurar",
+    response_model=CorridaOut,
+    summary="Restaurar los pares del periodo desde una corrida anterior",
+    responses=respuestas_error(404, 422),
+)
+def restaurar_un_periodo(
+    datos: RestaurarIn,
+    db: SesionBD,
+    usuario: UsuarioActual,
+    periodo: str = Path(pattern=PATRON_PERIODO, description='Ej. "2026-09-P1"'),
+) -> CorridaConciliacion:
+    """Vuelve a los pares de una corrida aplicada (por `corrida_id`, o la última hasta `hasta`).
+
+    Lo cancelado ante el SAT después no se restaura (se informa en `detalle`); lo que llegó después queda
+    pendiente. Registra una corrida RESTAURADA con sus cifras.
+    """
+    try:
+        corrida = restaurar_corrida(db, periodo, actor=usuario.email, motivo=datos.motivo,
+                                    corrida_id=datos.corrida_id, hasta=datos.hasta)
+    except SinCorridaAnterior as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    registrar_auditoria(db, usuario, "RESTAURA_CORRIDA", "CorridaConciliacion", corrida.id,
+                        detalle=f"{periodo} · desde la corrida {corrida.restaurada_desde_id} · "
+                                f"{datos.motivo}")
+    db.commit()
+    return corrida
+
+
+@router.post(
+    "/conciliaciones/{conciliacion_id}/baja",
+    response_model=ConciliacionOut,
+    summary="Dar de baja una conciliación vigente (persona con nombre y motivo)",
+    responses=respuestas_error(404, 409),
+)
+def dar_de_baja_conciliacion(
+    conciliacion_id: int, datos: BajaIn, db: SesionBD, usuario: UsuarioActual
+) -> Conciliacion:
+    """Saca de CONCILIADO un par vigente; su línea queda libre y el CFDI vuelve a la cola (BAJA_MANUAL).
+
+    Es una reducción LEGÍTIMA: la siguiente corrida la informa y no se detiene por ella.
+    """
+    conciliacion = db.get(Conciliacion, conciliacion_id)
+    if conciliacion is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f"No existe la conciliación {conciliacion_id}")
+    try:
+        dar_de_baja(db, conciliacion, usuario_id=usuario.id, motivo=datos.motivo)
+    except TransicionInvalida as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    registrar_auditoria(db, usuario, "BAJA_CONCILIACION", "Conciliacion", conciliacion.id,
+                        detalle=f"CFDI {conciliacion.cfdi_id} · línea {conciliacion.reporte_id} · "
+                                f"{datos.motivo}")
+    db.commit()
+    return conciliacion
+
+
+@router.post(
+    "/cfdis/{cfdi_id}/cancelar",
+    response_model=CfdiDetalleOut,
+    summary="Registrar la cancelación de un CFDI ante el SAT",
+    responses=respuestas_error(404, 409),
+)
+def cancelar_un_cfdi(cfdi_id: int, datos: CancelacionIn, db: SesionBD, usuario: UsuarioActual) -> Cfdi:
+    """El CFDI deja de amparar y su línea vuelve a pendiente; queda el motivo y el rastro en la bitácora.
+
+    La fila del CFDI se lee con FOR UPDATE: si una corrida del periodo está en curso, la cancelación espera
+    a que termine y ve su conciliación (si no, la corrida podía dejar CONCILIADO un CFDI ya cancelado).
+    """
+    try:
+        cfdi = cancelar_por_id(db, cfdi_id, motivo=datos.motivo)
+    except TransicionInvalida as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    if cfdi is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No existe el CFDI {cfdi_id}")
+    linea = cfdi.conciliacion.reporte_id if cfdi.conciliacion else None
+    registrar_auditoria(db, usuario, "CANCELACION_SAT", "Cfdi", cfdi.id,
+                        detalle=f"UUID {cfdi.uuid} · línea {linea} · {datos.motivo}")
+    db.commit()
+    return cfdi
+
+
+@router.post(
+    "/cfdis/previos",
+    response_model=CfdiDetalleOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registro previo de un CFDI desde sus metadatos (aún sin XML)",
+    responses=respuestas_error(409, 422),
+)
+def registrar_previo(datos: PrevioIn, db: SesionBD, usuario: UsuarioActual) -> Cfdi:
+    """Crea el registro del UUID (estado RECIBIDO, origen METADATOS). Cuando llega el XML original por
+    `POST /api/cfdis`, lo SUSTITUYE en el mismo registro y conserva sus relaciones."""
+    uuid = datos.uuid.upper()
+    if db.scalar(select(Cfdi.id).where(Cfdi.uuid == uuid)) is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"El UUID {uuid} ya está registrado")
+    agencia = db.scalar(select(Agencia).where(func.upper(Agencia.rfc) == datos.rfc_emisor.upper()))
+    if agencia is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=f"El RFC {datos.rfc_emisor} no corresponde a ninguna agencia")
+    cfdi = Cfdi(uuid=uuid, rfc_emisor=agencia.rfc.upper(), rfc_receptor="",
+                fecha_emision=datos.fecha_emision, periodo=periodo_de(datos.fecha_emision),
+                subtotal_centavos=datos.total_centavos, total_centavos=datos.total_centavos,
+                tipo_comprobante=datos.tipo_comprobante, origen="METADATOS", xml_original="",
+                nombre_archivo="(metadatos)", estado=EstadoCfdi.RECIBIDO, agencia_id=agencia.id,
+                cargado_por_id=usuario.id)
+    db.add(cfdi)
+    db.flush()
+    registrar_auditoria(db, usuario, "REGISTRO_PREVIO", "Cfdi", cfdi.id, detalle=f"UUID {uuid} · metadatos")
+    db.commit()
+    return cfdi
