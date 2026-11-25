@@ -1,5 +1,5 @@
 {
-  "descripcion": "E2E del portal por rol: matriz rol × pantalla × función y escenarios dorados. Los valores esperados salen del PLAN declarado a mano en seed/sembrar.py (make seed); backend/tests/test_matriz_e2e.py los recalcula con aritmética propia y exige que coincidan.",
+  "descripcion": "E2E del portal por rol: matriz rol × pantalla × función y escenarios dorados. Los valores esperados salen del PLAN declarado a mano en seed/sembrar.py (make seed); backend/tests/test_matriz_portal.py los recalcula con aritmética propia y exige que coincidan.",
   "datos": "seed/sembrar.py --reset sobre la pila local (docker compose); contraseña de demostración demo1234",
   "modos": {
     "ensayo": "no abre navegador: valida la matriz y lista los pasos",

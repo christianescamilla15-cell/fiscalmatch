@@ -267,9 +267,9 @@ corre el único escenario que escribe (E01) y exige `E2E_CANDADO=E01` y un porta
 
 | # | Regla | Pruebas |
 |---|---|---|
-| N1 | La matriz cubre agencia y analista, pantallas declaradas, funciones negadas, 10–15 escenarios de lectura y UN escenario que escribe, con candado | `backend/tests/test_matriz_e2e.py::test_la_matriz_cubre_rol_pantalla_y_funcion_con_un_solo_escenario_que_escribe` |
-| N2 | Los usuarios de la matriz y las pistas de acceso del portal son los que crea la siembra (defecto: las pistas apuntaban a usuarios inexistentes y el login daba 401; lo encontró la E2E en L01/L07) | `backend/tests/test_matriz_e2e.py::test_los_usuarios_de_la_matriz_son_los_que_crea_la_siembra`, `backend/tests/test_matriz_e2e.py::test_las_pistas_de_acceso_del_portal_son_usuarios_de_la_siembra` |
-| N3 | Los valores esperados de cada escenario (suma de la agencia, folios, dictámenes, tarjetas, cola, exportación) salen del PLAN de la siembra | `backend/tests/test_matriz_e2e.py::test_lo_que_ve_la_agencia_sale_del_plan`, `backend/tests/test_matriz_e2e.py::test_las_cifras_del_tablero_salen_del_plan`, `backend/tests/test_matriz_e2e.py::test_la_cola_y_la_exportacion_salen_del_plan` |
+| N1 | La matriz cubre agencia y analista, pantallas declaradas, funciones negadas, 10–15 escenarios de lectura y UN escenario que escribe, con candado | `backend/tests/test_matriz_portal.py::test_la_matriz_cubre_rol_pantalla_y_funcion_con_un_solo_escenario_que_escribe` |
+| N2 | Los usuarios de la matriz y las pistas de acceso del portal son los que crea la siembra (defecto: las pistas apuntaban a usuarios inexistentes y el login daba 401; lo encontró la E2E en L01/L07) | `backend/tests/test_matriz_portal.py::test_los_usuarios_de_la_matriz_son_los_que_crea_la_siembra`, `backend/tests/test_matriz_portal.py::test_las_pistas_de_acceso_del_portal_son_usuarios_de_la_siembra` |
+| N3 | Los valores esperados de cada escenario (suma de la agencia, folios, dictámenes, tarjetas, cola, exportación) salen del PLAN de la siembra | `backend/tests/test_matriz_portal.py::test_lo_que_ve_la_agencia_sale_del_plan`, `backend/tests/test_matriz_portal.py::test_las_cifras_del_tablero_salen_del_plan`, `backend/tests/test_matriz_portal.py::test_la_cola_y_la_exportacion_salen_del_plan` |
 
 Escenarios (los corre Playwright; el job `e2e` del CI: lectura y después E01 con su candado):
 
