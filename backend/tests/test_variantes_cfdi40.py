@@ -31,7 +31,7 @@ from apoyo import (
 )
 
 #: Persona física (RFC de 4 letras): emite comisiones con retención; está en el padrón de la prueba.
-RFC_FISICA = "GOFA800101FF6"
+RFC_FISICA = "FICT800101AB1"
 PADRON = {RFC_ALFA, RFC_FISICA}
 
 # Importes de base: $10,000.00 de comisión con IVA trasladado del 16 % ($1,600.00).

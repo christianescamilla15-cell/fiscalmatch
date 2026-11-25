@@ -29,6 +29,25 @@ La prueba de humo revisa `/health`, `/api/version`, que una ruta protegida sin t
 que un login inexistente dé 401 (la base está viva y la bitácora escribe), que el portal sirva la SPA y sus
 rutas profundas, y que el proxy `/api` del portal llegue a la API.
 
+E2E del portal por rol (Playwright, Node 20 o más; `PW_CANAL=chrome` usa el Chrome del sistema):
+
+```bash
+make e2e              # 14 escenarios de lectura contra la pila sembrada (E2E_MODO=ensayo: sin navegador)
+make e2e-escritura    # E01, el único que escribe: exige E2E_CANDADO=E01 y un portal local
+make seed             # después de E01, para volver a los datos que esperan los escenarios de lectura
+```
+
+## Operar un periodo
+
+1. El sistema de ventas manda el reporte del periodo: `POST /api/reportes-venta` (analista o administrador) con
+   `periodo`, `total_declarado_centavos`, `lineas_declaradas` y una línea por agencia. Si las líneas no suman
+   el encabezado responde 422 y no carga nada; si contradice una comisión ya cargada, 409. Recargar el mismo
+   contenido responde 200 con la carga original.
+2. `POST /api/periodos/{periodo}/conciliar` re-concilia el periodo y registra sus cifras de control
+   (`GET /api/corridas?periodo=...`). Si `cuadra` es falso, `descuadres` dice cuál cuadre falló (K1–K8 en
+   `docs/reglas.md`). Si responde **409 (DETENIDA)**, las tolerancias vigentes sacarían de CONCILIADO a los
+   comprobantes listados en `detalle`: no se aplicó nada; revisar las tolerancias antes de repetir.
+
 ## Cambiar de versión
 
 1. Todo cambio entra por PR a `main` con los checks en verde: `ci` (pruebas en PostgreSQL y SQLite, front,

@@ -22,14 +22,14 @@ Agencia ──carga XML──▶ Validación fiscal ──▶ Motor de conciliac
 ```
 
 ## Stack
-Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL · React 19 + Vite · TypeScript · Docker Compose
+Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL · React 19 + Vite · TypeScript · Docker Compose · Playwright
 
 ## Arquitectura
 
 C4 (contexto, contenedores y componentes), máquina de estados del CFDI y despliegue local en
 [`docs/arquitectura/README.md`](docs/arquitectura/README.md); decisiones en [`docs/adr/`](docs/adr/)
-(dinero en centavos y `Decimal`, estados por operación, quincena en hora de México). El contrato de la API
-está versionado en [`docs/api/openapi.json`](docs/api/openapi.json).
+(dinero en centavos y `Decimal`, estados por operación, quincena en hora de México, corridas que no reducen lo
+conciliado). El contrato de la API está versionado en [`docs/api/openapi.json`](docs/api/openapi.json).
 
 ## Cómo ejecutar
 
@@ -52,11 +52,15 @@ pytest -q                                   # SQLite temporal (la prueba de conc
 FM_TEST_DATABASE_URL=postgresql+psycopg://usuario:clave@localhost:5432/fiscalmatch_pruebas \
   FM_EXIGIR_POSTGRES=1 pytest -q            # contra PostgreSQL real, como el CI (o `make test-pg`)
 cd ../frontend && npm ci && npm run build   # portal: tipos estrictos y build
+cd .. && make up && make seed && make e2e   # E2E del portal por rol con Playwright (Node 20+)
 ```
 
-La compuerta es **una prueba por regla de negocio**: [`docs/reglas.md`](docs/reglas.md) (72 reglas, incluidas
-las transiciones inválidas de la máquina de estados y el acceso por rol). La paridad se mide contra un lote
-golden con oráculo independiente, cifras control y controles negativos (`backend/tests/golden/`).
+La compuerta es **una prueba por regla de negocio**: [`docs/reglas.md`](docs/reglas.md) (121 reglas, incluidas
+las transiciones inválidas de la máquina de estados, el acceso por rol, las variantes del CFDI 4.0 del SAT, los
+invariantes entre corridas y las cifras de control por corrida). La paridad se mide contra un lote golden con
+oráculo independiente POR REGLA, cifras control y controles negativos (`backend/tests/golden/`); la integración
+corre contra PostgreSQL real (concurrencia con candados y migraciones desde el primer esquema), y la E2E recorre
+el portal como agencia y como analista desde una matriz rol × pantalla × función (`e2e/`).
 
 ## Seguridad
 

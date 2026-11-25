@@ -256,12 +256,54 @@ FiscalMatch no envía correo ni tiene agendas: no hay destinatarios por ambiente
 | CF3 | Al revés: la suite (que borra tablas) no corre contra una base cuyo nombre no lleva «pruebas» | `backend/tests/test_configuracion.py::test_al_reves_la_suite_no_corre_contra_una_base_que_no_es_de_pruebas`, `backend/tests/test_configuracion.py::test_la_suite_corre_con_una_configuracion_de_pruebas_valida` |
 | CF4 | En desarrollo se informa sin detener; la lista de destinos no muestra contraseñas ni la llave | `backend/tests/test_configuracion.py::test_en_desarrollo_se_informa_pero_no_se_detiene`, `backend/tests/test_configuracion.py::test_la_lista_de_destinos_dice_adonde_va_cada_cosa_sin_secretos` |
 
+## 15. E2E del portal por rol (Playwright) · `e2e/`
+
+La matriz `e2e/matriz.json` (rol × pantalla × función, con las funciones NEGADAS por rol) manda: cada escenario
+que declara se corre en `e2e/portal.e2e.ts` contra la pila local sembrada (`make up && make seed && make e2e`).
+Tres modos: **ensayo** (valida la matriz sin navegador), **lectura** (por omisión) y **ejecutar**, que además
+corre el único escenario que escribe (E01) y exige `E2E_CANDADO=E01` y un portal local. Evidencia por paso en
+`e2e/evidencia/` (el CI la sube como artefacto). Los valores esperados salen del PLAN declarado a mano en
+`seed/sembrar.py` y una prueba de Python los recalcula con aritmética propia.
+
+| # | Regla | Pruebas |
+|---|---|---|
+| N1 | La matriz cubre agencia y analista, pantallas declaradas, funciones negadas, 10–15 escenarios de lectura y UN escenario que escribe, con candado | `backend/tests/test_matriz_e2e.py::test_la_matriz_cubre_rol_pantalla_y_funcion_con_un_solo_escenario_que_escribe` |
+| N2 | Los usuarios de la matriz y las pistas de acceso del portal son los que crea la siembra (defecto: las pistas apuntaban a usuarios inexistentes y el login daba 401; lo encontró la E2E en L01/L07) | `backend/tests/test_matriz_e2e.py::test_los_usuarios_de_la_matriz_son_los_que_crea_la_siembra`, `backend/tests/test_matriz_e2e.py::test_las_pistas_de_acceso_del_portal_son_usuarios_de_la_siembra` |
+| N3 | Los valores esperados de cada escenario (suma de la agencia, folios, dictámenes, tarjetas, cola, exportación) salen del PLAN de la siembra | `backend/tests/test_matriz_e2e.py::test_lo_que_ve_la_agencia_sale_del_plan`, `backend/tests/test_matriz_e2e.py::test_las_cifras_del_tablero_salen_del_plan`, `backend/tests/test_matriz_e2e.py::test_la_cola_y_la_exportacion_salen_del_plan` |
+
+Escenarios (los corre Playwright; el job `e2e` del CI: lectura y después E01 con su candado):
+
+| Id | Modo | Rol | Pantalla | Pasos | Fuente del valor esperado |
+|---|---|---|---|---|---|
+| `L01` | lectura | AGENCIA | Acceso | abrir el portal → clic en la pista «Agencia» → Entrar | seed: usuario agencia1 de VIAJES MONTEALBAN SA DE CV |
+| `L02` | lectura | AGENCIA | Mis CFDIs | entrar como agencia → leer el encabezado y la tabla | seed: M-EXACTO-04, M-TOLER-01, P-PARCIAL-04, N-NOMATCH-01 y R-RECHAZO-01 (agencia 0) |
+| `L03` | lectura | AGENCIA | Mis CFDIs | entrar como agencia → abrir el dictamen de cada comprobante | frontera por agencia (docs/reglas.md S2): sólo ve los de su RFC |
+| `L04` | lectura | AGENCIA | Dictamen del comprobante | entrar como agencia → abrir el folio B-1005 | seed: R-RECHAZO-01, Total con $150.00 de más |
+| `L05` | lectura | AGENCIA | Dictamen del comprobante | entrar como agencia → abrir el folio A-1003 | seed: P-PARCIAL-04, desviación −$273.50 |
+| `L06` | lectura | AGENCIA | Panel de conciliacion | entrar como agencia → buscar el panel, la exportación y la bitácora | docs/reglas.md S5: la agencia no entra a la operación |
+| `L07` | lectura | ANALISTA | Acceso | abrir el portal → clic en la pista «Analista» → Entrar | seed: usuario analista1 |
+| `L08` | lectura | ANALISTA | Panel de conciliacion | entrar como analista → leer las cuatro tarjetas | seed: 13 MATCH del motor + P-PARCIAL-05 aceptada a mano; 4 PARCIAL y 3 NO_MATCH en la cola |
+| `L09` | lectura | ANALISTA | Cola de excepciones | entrar como analista → leer la cola | seed: P-PARCIAL-01..04 y N-NOMATCH-01..03 |
+| `L10` | lectura | ANALISTA | Cola de excepciones | entrar como analista → buscar la excepción de ATP081124RB7 en 2026-06-P2 | seed: P-PARCIAL-01, desviación +$125.00 |
+| `L11` | lectura | ANALISTA | Resolver excepcion | entrar como analista → Resolver en la primera fila → Aceptar deshabilitado sin nota → Cancelar | la nota es obligatoria (mínimo 5 caracteres) y cancelar no escribe |
+| `L12` | lectura | ANALISTA | Panel de conciliacion | entrar como analista → ↓ Exportar CSV | seed: 24 CFDIs; total facturado $185,380.19 |
+| `L13` | lectura | ANALISTA | Bitacora | entrar como analista → pestaña Bitacora | seed: bitácora de ejemplo + el inicio de sesión del propio escenario |
+| `L14` | lectura | ANALISTA | Acceso | entrar como analista → Salir → recargar | cerrar sesión borra el token: recargar no regresa al panel |
+| `E01` | escritura | ANALISTA | Resolver excepcion | entrar como analista → Resolver la excepción de ATP081124RB7 en 2026-06-P2 → escribir la nota → Aceptar | seed: P-PARCIAL-01 pasa a CONCILIADO por criterio humano |
+
 ## Lo que NO cubre esta tabla (y por qué)
 
 - **Vigencia real del certificado (V12)**: exige consultar al SAT; el código lo simula y lo declara.
 - **Dos CFDIs sin timbre**: la columna `uuid` es única y vacía para ambos, así que el segundo recibe 409 en vez
   del 422 de UUID_PRESENTE. Comportamiento conocido, sin prueba que lo fije a propósito (habría que guardar el
   UUID vacío como NULL; ver RUNBOOK, «Riesgos conocidos»).
-- **Varios CFDIs de una agencia en la misma quincena**: cada uno se compara contra la comisión TOTAL del
-  periodo. Es el comportamiento actual del motor; si el negocio factura por partes, la regla debe cambiar.
-- **E2E de pantallas** (Playwright): pendiente; el portal se valida con `tsc` estricto y `npm run build`.
+- **Varios CFDIs de una agencia en la misma quincena**: el primero que cuadra se queda con el reporte (C9) y el
+  resto va a excepción. Si el negocio factura por partes (varios CFDIs que suman la comisión), la regla debe
+  cambiar; nadie lo ha dicho y no se supuso.
+- **Contra qué importe se concilia un CFDI con retenciones**: el motor compara el Total (C3), que con
+  retenciones es NETO. Si la comisión devengada del reporte es BRUTA, un CFDI de persona física bien hecho
+  caería en PARCIAL. Es una pregunta de negocio sin oráculo: el lote golden sólo ejerce la regla documentada
+  (comisión = Total) y no se escribió ninguna prueba que fije la otra suposición.
+- **Redondeo de la suma de conceptos**: se suma en `Decimal` con todos sus decimales y se redondea UNA vez al
+  centavo (ADR 0002). La matriz de validaciones del SAT no se pudo consultar (su servidor rechazó la
+  conexión); las variantes citan sólo lo verificado en `cfdv40.xsd`, `implocal.xsd` y `catCFDI.xsd`.
