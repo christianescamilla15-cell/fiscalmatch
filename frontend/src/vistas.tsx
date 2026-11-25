@@ -65,6 +65,8 @@ const TONO_ESTADO: Record<EstadoCfdi, Tono> = {
   RECHAZADO: 'error',
   CONCILIADO: 'ok',
   EN_EXCEPCION: 'aviso',
+  NO_CONCILIABLE: 'neutro',
+  CANCELADO: 'error',
 }
 
 const TONO_RESULTADO: Record<ResultadoMatch, Tono> = {
@@ -414,7 +416,7 @@ function DetalleCfdi({
   if (!detalle) return <Vacio texto="Selecciona un CFDI de la tabla para ver su dictamen." />
 
   const conciliacion = detalle.conciliacion
-  const reportado = reportadoCentavos(conciliacion, detalle.total_centavos)
+  const reportado = reportadoCentavos(conciliacion)
 
   return (
     <div className="detalle">
@@ -463,6 +465,7 @@ function DetalleCfdi({
       <ReglasValidacion validaciones={detalle.validaciones} />
 
       <h3 className="subtitulo">Conciliacion</h3>
+      {detalle.motivo_estado ? <Aviso tono="info">{detalle.motivo_estado}</Aviso> : null}
       {conciliacion ? (
         <div className={`veredicto veredicto--${TONO_RESULTADO[conciliacion.resultado]}`}>
           <div className="veredicto__cabecera">
@@ -475,8 +478,10 @@ function DetalleCfdi({
           <p className="veredicto__motivo">{conciliacion.motivo || 'Sin motivo registrado.'}</p>
           <dl className="veredicto__cifras">
             <div>
-              <dt>CFDI</dt>
-              <dd className="cifra">{formatearCentavos(detalle.total_centavos, detalle.moneda)}</dd>
+              <dt>Base del CFDI</dt>
+              <dd className="cifra">
+                {formatearCentavos(conciliacion.monto_comparado_centavos, detalle.moneda)}
+              </dd>
             </div>
             <div>
               <dt>Reporte de venta</dt>
@@ -494,7 +499,7 @@ function DetalleCfdi({
           ) : null}
         </div>
       ) : (
-        <Vacio texto="El CFDI todavia no llego al motor de conciliacion." />
+        <Vacio texto="El CFDI todavia no llego al motor de conciliacion (la corrida de su periodo)." />
       )}
     </div>
   )
@@ -774,8 +779,8 @@ function ModalResolver({
             <dd>{excepcion.cfdi.periodo}</dd>
           </div>
           <div className="datos__par">
-            <dt>CFDI</dt>
-            <dd className="cifra">{formatearCentavos(excepcion.cfdi.total_centavos)}</dd>
+            <dt>Base del CFDI</dt>
+            <dd className="cifra">{formatearCentavos(excepcion.comparado_centavos)}</dd>
           </div>
           <div className="datos__par">
             <dt>Reporte de venta</dt>
@@ -1084,7 +1089,7 @@ export function VistaAnalista({ sesion }: { sesion: Sesion }) {
                     <th>UUID</th>
                     <th>Emisor</th>
                     <th>Periodo</th>
-                    <th className="derecha">CFDI</th>
+                    <th className="derecha">Base CFDI</th>
                     <th className="derecha">Reporte</th>
                     <th className="derecha">Diferencia</th>
                     <th>Resultado</th>
@@ -1101,7 +1106,7 @@ export function VistaAnalista({ sesion }: { sesion: Sesion }) {
                       <td className="mono">{excepcion.cfdi.rfc_emisor}</td>
                       <td>{excepcion.cfdi.periodo}</td>
                       <td className="derecha cifra">
-                        {formatearCentavos(excepcion.cfdi.total_centavos)}
+                        {formatearCentavos(excepcion.comparado_centavos)}
                       </td>
                       <td className="derecha cifra">
                         {formatearCentavos(excepcion.reportado_centavos)}

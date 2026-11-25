@@ -46,6 +46,8 @@ export type EstadoCfdi =
   | 'RECHAZADO'
   | 'CONCILIADO'
   | 'EN_EXCEPCION'
+  | 'NO_CONCILIABLE'
+  | 'CANCELADO'
 
 export type ResultadoMatch = 'MATCH' | 'PARCIAL' | 'NO_MATCH'
 
@@ -88,8 +90,14 @@ export interface ConciliacionDTO {
   cfdi_id: number
   reporte_id: number | null
   resultado: ResultadoMatch
-  /** Signo conservado: positiva = el CFDI factura de MAS que la comision devengada. */
+  /** Monto comparado − |comision|: positiva = el CFDI ampara de MAS que la linea. */
   diferencia_centavos: number
+  /** Lo que se comparo del CFDI (su base, SubTotal − Descuento, o su Total con la base NETO). */
+  monto_comparado_centavos: number
+  base_comparacion: string
+  /** Comision de la linea del reporte (negativa si es una devolucion); null si no hubo linea. */
+  comision_centavos: number | null
+  regla: string
   motivo: string
   metodo: MetodoMatch
   resuelta_por_id: number | null
@@ -110,6 +118,9 @@ export interface CfdiDTO {
   impuestos_centavos: number
   total_centavos: number
   moneda: string
+  /** I y E se concilian; P y T no; CANCELADO o NO_CONCILIABLE traen su motivo. */
+  tipo_comprobante: string
+  motivo_estado: string
   nombre_archivo: string
   estado: EstadoCfdi
   agencia_id: number
@@ -154,8 +165,10 @@ export interface Excepcion {
   cfdi: CfdiDTO
   resultado: ResultadoMatch
   diferencia_centavos: number
-  /** Comision segun el reporte de venta; null si no hubo reporte contra que cruzar. */
+  /** Comision segun el reporte de venta; null si no hubo linea contra que cruzar. */
   reportado_centavos: number | null
+  /** Lo que se comparo del CFDI contra la comision (la misma base en los dos lados). */
+  comparado_centavos: number
   motivo: string
 }
 
@@ -416,14 +429,12 @@ export function cargarCfdi(archivo: File): Promise<CfdiDetalleDTO> {
 /* --------------------------------------------------- panel de conciliacion */
 
 /**
- * Comision del reporte de venta = total del CFDI menos la diferencia.
- * El motor define la diferencia como `total_cfdi - comision_reportada`, asi que
- * el dato se reconstruye con aritmetica entera exacta, sin pedir otro campo.
- * Sin `reporte_id` no hubo contra que cruzar: no se inventa un cero.
+ * Comision de la linea del reporte contra la que se comparo, tal como la da la API (con su signo).
+ * Ya no se reconstruye desde el Total: con la base BASE (SubTotal − Descuento) el Total no es lo comparado.
+ * Sin linea no hubo contra que cruzar: no se inventa un cero.
  */
-export function reportadoCentavos(conciliacion: ConciliacionDTO | null, totalCfdi: number): number | null {
-  if (!conciliacion || conciliacion.reporte_id === null) return null
-  return totalCfdi - conciliacion.diferencia_centavos
+export function reportadoCentavos(conciliacion: ConciliacionDTO | null): number | null {
+  return conciliacion?.comision_centavos ?? null
 }
 
 function aExcepcion(cfdi: CfdiDTO): Excepcion | null {
@@ -433,7 +444,8 @@ function aExcepcion(cfdi: CfdiDTO): Excepcion | null {
     cfdi,
     resultado: cfdi.conciliacion.resultado,
     diferencia_centavos: cfdi.conciliacion.diferencia_centavos,
-    reportado_centavos: reportadoCentavos(cfdi.conciliacion, cfdi.total_centavos),
+    reportado_centavos: reportadoCentavos(cfdi.conciliacion),
+    comparado_centavos: cfdi.conciliacion.monto_comparado_centavos,
     motivo: cfdi.conciliacion.motivo,
   }
 }
@@ -479,7 +491,7 @@ function resumenDesde(cfdis: CfdiDTO[]): ResumenDTO {
     resumen.diferencia_total_centavos += conciliacion.diferencia_centavos
 
     // Solo suma lo que de verdad tiene contraparte en el reporte de venta.
-    const reportado = reportadoCentavos(conciliacion, cfdi.total_centavos)
+    const reportado = reportadoCentavos(conciliacion)
     if (reportado !== null) resumen.total_reportado_centavos += reportado
   }
   return resumen
@@ -555,7 +567,7 @@ function csvDesde(cfdis: CfdiDTO[]): string {
         celda(conciliacion?.resultado ?? ''),
         // Los importes salen en CENTAVOS enteros: es lo que se audita.
         celda(cfdi.total_centavos),
-        celda(reportadoCentavos(conciliacion, cfdi.total_centavos) ?? ''),
+        celda(reportadoCentavos(conciliacion) ?? ''),
         celda(conciliacion?.diferencia_centavos ?? ''),
         celda(conciliacion?.motivo ?? ''),
       ].join(','),

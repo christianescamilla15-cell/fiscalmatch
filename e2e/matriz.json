@@ -65,8 +65,8 @@
     {
       "id": "L05", "modo": "lectura", "rol": "AGENCIA", "pantalla": "Dictamen del comprobante",
       "pasos": ["entrar como agencia", "abrir el folio A-1003"],
-      "esperado": { "folio": "A-1003", "resultado": "PARCIAL", "cfdi": "$12,821.48", "reporte": "$13,094.98", "diferencia": "−$273.50" },
-      "fuente": "seed: P-PARCIAL-04, desviación −$273.50"
+      "esperado": { "folio": "A-1003", "resultado": "PARCIAL", "cfdi": "$11,053.00", "reporte": "$11,326.50", "diferencia": "−$273.50" },
+      "fuente": "seed: P-PARCIAL-04, base del CFDI contra su línea (base contra base), desviación −$273.50"
     },
     {
       "id": "L06", "modo": "lectura", "rol": "AGENCIA", "pantalla": "Panel de conciliacion",
@@ -95,8 +95,8 @@
     {
       "id": "L10", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Cola de excepciones",
       "pasos": ["entrar como analista", "buscar la excepción de ATP081124RB7 en 2026-06-P2"],
-      "esperado": { "rfc": "ATP081124RB7", "periodo": "2026-06-P2", "cfdi": "$3,119.24", "reporte": "$2,994.24", "diferencia": "+$125.00", "resultado": "PARCIAL" },
-      "fuente": "seed: P-PARCIAL-01, desviación +$125.00"
+      "esperado": { "rfc": "ATP081124RB7", "periodo": "2026-06-P2", "cfdi": "$2,689.00", "reporte": "$2,564.00", "diferencia": "+$125.00", "resultado": "PARCIAL" },
+      "fuente": "seed: P-PARCIAL-01, base del CFDI contra su línea (base contra base), desviación +$125.00"
     },
     {
       "id": "L11", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Resolver excepcion",

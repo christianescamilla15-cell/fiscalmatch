@@ -111,9 +111,10 @@ def test_lo_que_ve_la_agencia_sale_del_plan() -> None:
     parcial = next(p for p in DE_LA_AGENCIA if p in PARCIALES)
     l05 = ESCENARIOS["L05"]["esperado"]
     assert l05["folio"] == folios[parcial.clave]
+    # Base contra base (ADR 0006): el dictamen muestra la base del CFDI y la comisión de su línea.
+    base = parcial.subtotal_centavos
     assert (l05["cfdi"], l05["reporte"], l05["diferencia"]) == (
-        _pesos(_total(parcial)), _pesos(_total(parcial) - parcial.desviacion_centavos),
-        _con_signo(parcial.desviacion_centavos))
+        _pesos(base), _pesos(base - parcial.desviacion_centavos), _con_signo(parcial.desviacion_centavos))
 
 
 @pytest.mark.parametrize("escenario", ["L08", "E01"])
@@ -141,7 +142,7 @@ def test_la_cola_y_la_exportacion_salen_del_plan() -> None:
     plan = next(p for p in EN_COLA
                 if sembrar.AGENCIAS[p.agencia][0] == l10["rfc"] and p.periodo == l10["periodo"])
     assert (l10["cfdi"], l10["reporte"], l10["diferencia"]) == (
-        _pesos(_total(plan)), _pesos(_total(plan) - plan.desviacion_centavos),
+        _pesos(plan.subtotal_centavos), _pesos(plan.subtotal_centavos - plan.desviacion_centavos),
         _con_signo(plan.desviacion_centavos))
 
     l12 = ESCENARIOS["L12"]["esperado"]
