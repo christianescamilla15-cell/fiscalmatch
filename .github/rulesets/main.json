@@ -45,6 +45,9 @@
             "context": "imágenes (construcción y arranque contra PostgreSQL)"
           },
           {
+            "context": "e2e del portal por rol (Playwright contra la pila sembrada)"
+          },
+          {
             "context": "confidencialidad (sin datos de clientes)"
           },
           {

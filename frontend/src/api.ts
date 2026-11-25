@@ -14,13 +14,12 @@
  *   GET  /api/cfdis                   -> CfdiOut[]        (AGENCIA solo ve lo suyo)
  *   GET  /api/cfdis/{id}              -> CfdiDetalleOut
  *
- * Superficie del panel de analista. Los esquemas ya existen (`ResumenOut`,
- * `ResolverIn`, `EventoAuditoriaOut`) pero el router aun no se publica, asi que
- * cada lectura degrada con dignidad si responde 404:
- *   GET  /api/conciliaciones/resumen        -> ResumenOut          | se calcula en el navegador
+ * Superficie del panel de analista (router de operacion, solo ANALISTA y ADMIN). Las
+ * lecturas conservan un respaldo si la ruta respondiera 404 (version vieja de la API):
+ *   GET  /api/resumen                       -> ResumenOut          | se calcula en el navegador
  *   POST /api/conciliaciones/{id}/resolver  -> ConciliacionOut     | sin respaldo: no se adivina una mutacion
- *   GET  /api/conciliaciones/export.csv     -> text/csv            | se arma en el navegador
- *   GET  /api/auditoria                     -> EventoAuditoriaOut[]| sin respaldo: es la fuente de verdad
+ *   GET  /api/exportar.csv                  -> text/csv            | se arma en el navegador
+ *   GET  /api/auditoria?limit=100           -> EventoAuditoriaOut[]| sin respaldo: es la fuente de verdad
  *
  * La cola de excepciones NO usa endpoint propio: sale de `GET /cfdis?estado=EN_EXCEPCION`,
  * que ya devuelve la conciliacion anidada.
@@ -517,8 +516,9 @@ export function resolverExcepcion(
   })
 }
 
-export function listarAuditoria(limite = 200): Promise<EventoDTO[]> {
-  return pedir<EventoDTO[]>(`/auditoria?limite=${limite}`)
+/** La API acepta `limit` de 1 a 100 (antes se mandaba `limite=200`, que la API ignoraba). */
+export function listarAuditoria(limite = 100): Promise<EventoDTO[]> {
+  return pedir<EventoDTO[]>(`/auditoria?limit=${Math.min(Math.max(limite, 1), 100)}`)
 }
 
 /* ---------------------------------------------------------------- export */

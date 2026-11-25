@@ -48,13 +48,13 @@ import {
 /* ------------------------------------------------------------ constantes */
 
 /**
- * Pistas de acceso para la demo. Deben coincidir con lo que siembra el seed
- * del backend; si el seed cambia, cambia esta lista (no hay endpoint que las
- * exponga, y no debe haberlo).
+ * Pistas de acceso para la demo. Deben coincidir con lo que siembra seed/sembrar.py
+ * (no hay endpoint que las exponga, y no debe haberlo). Las prueba la E2E (L01 y L07):
+ * antes apuntaban a correos que la siembra no crea y el login respondía 401.
  */
 const CREDENCIALES_DEMO = [
-  { etiqueta: 'Agencia', email: 'agencia@fiscalmatch.mx', password: 'demo1234' },
-  { etiqueta: 'Analista', email: 'analista@fiscalmatch.mx', password: 'demo1234' },
+  { etiqueta: 'Agencia', email: 'agencia1@fiscalmatch.dev', password: 'demo1234' },
+  { etiqueta: 'Analista', email: 'analista1@fiscalmatch.dev', password: 'demo1234' },
 ] as const
 
 type Tono = 'ok' | 'aviso' | 'error' | 'info' | 'neutro'
