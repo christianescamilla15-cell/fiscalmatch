@@ -12,6 +12,9 @@
   --dim: #93a0c8;
   --acento: #4f6bff;
   --acento-suave: rgba(79, 107, 255, 0.14);
+  /* El acento no llega a 4.5:1: blanco encima de un boton y como texto sobre el fondo piden otro tono. */
+  --acento-boton: #4862f5;
+  --acento-texto: #7b8cff;
   --verde: #37e5a5;
   --verde-suave: rgba(55, 229, 165, 0.12);
   --ambar: #ffb84f;
@@ -257,13 +260,13 @@ code,
 }
 
 .boton--primario {
-  background: var(--acento);
+  background: var(--acento-boton);
   border-color: transparent;
   color: #fff;
 }
 
 .boton--primario:hover:not(:disabled) {
-  background: #6079ff;
+  background: #3b54e0;
 }
 
 .boton--tenue {
@@ -435,7 +438,7 @@ code,
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--acento);
+  color: var(--acento-texto);
 }
 
 .pista__email {

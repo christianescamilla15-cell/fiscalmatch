@@ -11,10 +11,10 @@ Twice a month, agencies invoice the commission on what they sold. Tally checks t
 electronic invoice) is well formed and compares it with the sales report. When two invoices compete for the same sale, it
 doesn’t take the first one: an analyst decides, and the system records who did.
 
-**[Try it in your browser](https://ch-demo-fiscalmatch.vercel.app)**, on made-up data. The demo is in Spanish and still
-opens under its former name, FiscalMatch.
+**[Make it guess](https://ch-demo-fiscalmatch.vercel.app/?lang=en)**: shuffle, in your browser, the order in which five
+invoices arrive. An ordinary program gives 12 different answers; Tally gives one.
 
-[![The analyst’s panel: 24 invoices, 14 reconciled and 7 under review, each with its reason](docs/capturas/tablero.png)](https://ch-demo-fiscalmatch.vercel.app)
+[![The same five invoices in 120 orders: the ordinary program gave 12 different answers and Tally a single one](docs/capturas/demo-en.png)](https://ch-demo-fiscalmatch.vercel.app/?lang=en)
 
 ## What it decides on its own, and what it doesn’t
 
@@ -29,13 +29,22 @@ opens under its former name, FiscalMatch.
 | It is cancelled with the tax authority after being reconciled | The sale goes back to pending |
 | An agency asks for another agency’s invoice | Doesn’t hand it over |
 
+## The portal
+
+Each agency uploads its invoices and sees only its own. The analyst gets the queue of whatever didn’t match, with the reason
+for each one. **[Open it on made-up data](https://ch-demo-fiscalmatch.vercel.app/portal/)** (in Spanish); the test users are
+listed right there.
+
+[![The analyst’s panel: 24 invoices, 14 reconciled and 7 under review, each with its reason](docs/capturas/tablero.png)](https://ch-demo-fiscalmatch.vercel.app/portal/)
+
 ## How it is tested
 
 | | |
 |---|---|
-| Rules | [143 business rules](docs/reglas.md) (in Spanish), each with its own test. Another test checks that none is missing |
+| Rules | [148 rules](docs/reglas.md) (in Spanish), each with its own test. Another test checks that none is missing |
 | Comparison batch | 33 synthetic invoices with their outcome declared by hand, invoice by invoice and rule by rule. All 33 agree. If the batch is altered, the test catches it |
 | Order of arrival | All 120 ways of ordering five invoices give the same result |
+| Demo | The page runs a JavaScript copy of the matching. On 3,000 random cases it decides the same as the engine, for the same reason |
 | Control totals | Nine checks on every run. Each one has a case built to break it |
 | At the same time | A cancellation in the middle of a run, two runs at once, and the same report loaded twice, against a real PostgreSQL |
 | Portal | 15 walkthroughs in a browser, as an agency and as an analyst |
@@ -47,7 +56,8 @@ make up && make seed    # portal at http://localhost:5173 · password for the de
 ## What it is not
 
 - **It doesn’t query the tax authority.** It only checks the form of the certificate number, and a person records cancellations.
-- **It isn’t in the cloud.** The full system runs on your machine with Docker; the published demo is only the portal.
+- **The demo keeps nothing.** The published portal is born with the same made-up data every time it starts. The full system,
+  with PostgreSQL, runs on your machine with Docker.
 - **One invoice per sale.** If a sale is invoiced in parts, the analyst decides.
 - **A single VAT rate.** An invoice with another legitimate rate, such as the border one, also goes to review.
 - **The data is made up**: test tax IDs, and synthetic seals and fiscal folios.

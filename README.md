@@ -11,10 +11,10 @@ Cada quincena, las agencias facturan la comisión de lo que vendieron. Tally rev
 hecha y la compara con el reporte de ventas. Cuando dos facturas compiten por la misma venta, no toma la primera: la
 decisión queda en manos de un analista, y el sistema guarda quién la tomó.
 
-**[Pruébalo en tu navegador](https://ch-demo-fiscalmatch.vercel.app)**, con datos inventados. La demo todavía abre con el
-nombre anterior, FiscalMatch.
+**[Haz que adivine](https://ch-demo-fiscalmatch.vercel.app/?lang=es)**: revuelve en tu navegador el orden en que llegan cinco
+facturas. Un programa común da 12 respuestas distintas; Tally, una.
 
-[![El panel del analista: 24 facturas, 14 conciliadas y 7 en revisión con su motivo](docs/capturas/tablero.png)](https://ch-demo-fiscalmatch.vercel.app)
+[![Las mismas cinco facturas en 120 órdenes: el programa común dio 12 respuestas distintas y Tally una sola](docs/capturas/demo-es.png)](https://ch-demo-fiscalmatch.vercel.app/?lang=es)
 
 ## Qué decide solo y qué no
 
@@ -29,13 +29,21 @@ nombre anterior, FiscalMatch.
 | La cancelaron ante el SAT después de conciliarla | La venta vuelve a quedar pendiente |
 | Una agencia pide la factura de otra | No la entrega |
 
+## El portal
+
+Cada agencia carga sus facturas y ve sólo las suyas. El analista recibe la cola de lo que no cuadró, con el motivo de cada
+una. **[Ábrelo con datos inventados](https://ch-demo-fiscalmatch.vercel.app/portal/)**; ahí mismo vienen los usuarios de prueba.
+
+[![El panel del analista: 24 facturas, 14 conciliadas y 7 en revisión con su motivo](docs/capturas/tablero.png)](https://ch-demo-fiscalmatch.vercel.app/portal/)
+
 ## Cómo está probado
 
 | | |
 |---|---|
-| Reglas | [143 reglas de negocio](docs/reglas.md), cada una con su prueba. Otra prueba revisa que no falte ninguna |
+| Reglas | [148 reglas](docs/reglas.md), cada una con su prueba. Otra prueba revisa que no falte ninguna |
 | Lote de comparación | 33 facturas sintéticas con su resultado declarado a mano, factura por factura y regla por regla. Coinciden las 33. Si se altera el lote, la prueba lo detecta |
 | Orden de llegada | Las 120 formas de ordenar cinco facturas dan el mismo reparto |
+| Demo | La página corre una copia del reparto en JavaScript. En 3,000 casos al azar decide lo mismo que el motor, y por el mismo motivo |
 | Cifras de control | Nueve cuadres en cada corrida. Para cada uno hay un caso hecho para romperlo |
 | Al mismo tiempo | Una cancelación a media corrida, dos corridas a la vez y dos cargas del mismo reporte, contra PostgreSQL real |
 | Portal | 15 recorridos en un navegador, como agencia y como analista |
@@ -47,7 +55,8 @@ make up && make seed    # portal en http://localhost:5173 · contraseña de los 
 ## Lo que no es
 
 - **No consulta al SAT.** Del certificado sólo revisa la forma, y una cancelación la registra una persona.
-- **No está en la nube.** El sistema completo se levanta en tu equipo con Docker; la demo publicada es sólo el portal.
+- **La demo no guarda nada.** El portal publicado nace con los mismos datos inventados cada vez que arranca. El sistema
+  completo, con PostgreSQL, se levanta en tu equipo con Docker.
 - **Una factura por venta.** Si una venta se factura en partes, decide el analista.
 - **Una sola tasa de IVA.** Una factura con otra tasa legítima, como la fronteriza, también pasa a revisión.
 - **Los datos son inventados**: los RFC son de prueba, y los sellos y folios fiscales, sintéticos.
@@ -89,7 +98,7 @@ El arranque, la migración manual de esquema y la reversa están en [`RUNBOOK.md
 
 ```bash
 cd backend && pip install -r requirements-dev.txt
-pytest -q                                   # SQLite temporal (la prueba de concurrencia exige PostgreSQL)
+pytest -q                                   # SQLite temporal (la concurrencia exige PostgreSQL; la demo, Chrome)
 FM_TEST_DATABASE_URL=postgresql+psycopg://usuario:clave@localhost:5432/fiscalmatch_pruebas \
   FM_EXIGIR_POSTGRES=1 pytest -q            # contra PostgreSQL real, como el CI (o `make test-pg`)
 cd ../frontend && npm ci && npm run build   # portal: tipos estrictos y build

@@ -235,15 +235,15 @@ export function Login({ alEntrar }: { alEntrar: (sesion: Sesion) => void }) {
   }
 
   return (
-    <div className="acceso">
+    <main className="acceso">
       <div className="acceso__tarjeta">
         <div className="acceso__marca">
           <span className="marca__glifo" aria-hidden="true">
             ⛭
           </span>
-          <span className="marca__nombre">
+          <h1 className="marca__nombre">
             <strong>Tally</strong>
-          </span>
+          </h1>
         </div>
         <p className="acceso__lema">
           Conciliación de CFDIs de comisiones contra los reportes de venta del periodo.
@@ -306,7 +306,7 @@ export function Login({ alEntrar }: { alEntrar: (sesion: Sesion) => void }) {
           <span className="pistas__nota">Da clic en una para llenar el formulario.</span>
         </div>
       </div>
-    </div>
+    </main>
   )
 }
 
@@ -1094,7 +1094,7 @@ export function VistaAnalista({ sesion }: { sesion: Sesion }) {
                     <th className="derecha">Diferencia</th>
                     <th>Resultado</th>
                     <th>Motivo</th>
-                    <th aria-label="Acciones" />
+                    <th>Acciones</th>
                   </tr>
                 </thead>
                 <tbody>

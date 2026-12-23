@@ -2,10 +2,9 @@
 
 ## Dónde corre
 
-**No hay despliegue en la nube** a la fecha (2026-11-20): el repositorio no trae configuración de Vercel,
-Render ni de otro proveedor, y no se publica ninguna imagen. La pila se levanta en local con
-`docker compose` (`docker-compose.yml`) y el CI construye y ARRANCA esas mismas imágenes en cada cambio
-(job `imagen` de `.github/workflows/ci.yml`).
+El sistema completo corre en local: la pila se levanta con `docker compose` (`docker-compose.yml`) y el CI
+construye y ARRANCA esas mismas imágenes en cada cambio (job `imagen` de `.github/workflows/ci.yml`). No se
+publica ninguna imagen. En la nube sólo está la demo, con datos inventados: ver «La demo pública».
 
 | Pieza | Imagen | Puerto | Notas |
 |---|---|---|---|
@@ -36,6 +35,30 @@ make e2e              # 14 escenarios de lectura contra la pila sembrada (E2E_MO
 make e2e-escritura    # E01, el único que escribe: exige E2E_CANDADO=E01 y un portal local
 make seed             # después de E01, para volver a los datos que esperan los escenarios de lectura
 ```
+
+## La demo pública
+
+https://ch-demo-fiscalmatch.vercel.app · proyecto `ch-demo-fiscalmatch` de Vercel, que **no** está conectado a Git: se
+publica a mano desde una carpeta armada con lo que hay en el repo.
+
+| Ruta | Qué es | De dónde sale |
+|---|---|---|
+| `/` | «Haz que adivine»: una copia del reparto en JavaScript | `demo/` (ahí viven también los encabezados y las rutas, en `vercel.json`) |
+| `/portal/` | El portal completo | `frontend/`, construido con base `/portal/` |
+| `/api`, `/health` | La API como función, con SQLite en `/tmp` y sembrada en cada arranque | `backend/app`, `seed/` y `despliegue/api.py` |
+
+```bash
+despliegue/armar_demo.sh                     # deja en .demo/ lo que se publica
+cd .demo
+vercel link --project ch-demo-fiscalmatch    # sólo la primera vez
+vercel deploy                                # vista previa: abrirla y revisarla
+vercel promote <url-de-la-vista-previa>
+cd .. && herramientas/humo.sh demo           # página, portal y API, y que el motor publicado sea el del repo
+```
+
+Si cambia `repartir` en `backend/app/services/conciliacion.py`, `backend/tests/test_demo.py` falla hasta que
+`demo/motor.mjs` vuelva a decidir lo mismo; después hay que publicar. Para revertir: `vercel rollback` y otra vez
+`herramientas/humo.sh demo`.
 
 ## Operar un periodo
 
@@ -171,6 +194,8 @@ se configura completo: `RFC_RECEPTOR_ESPERADO`, `NOMBRE_RECEPTOR_ESPERADO`, `REG
   `desarrollo` arranca igual. Antes de encender un ambiente compartido: `python -m app.core.config` (desde
   `backend/`, con sus variables) lista adónde va cada cosa y sale con 1 si algo no corresponde.
 - CORS sólo permite `localhost:5173`; el portal de compose no lo necesita porque llama por el mismo origen.
+- En la demo pública cualquiera puede entrar con cualquier rol: la contraseña de sus usuarios y su llave de firma están en
+  este repositorio. Sólo tiene datos inventados y cada función guarda los suyos: dos visitantes pueden no ver lo mismo.
 - La API no limita el tamaño de la carga: sólo el proxy del portal (20 MB). No exponer el puerto 8000 fuera
   de la red de compose sin un límite delante.
 - Dos CFDIs SIN timbre chocan en la llave única de `uuid` (vacío): el segundo recibe 409 en vez del 422 de
