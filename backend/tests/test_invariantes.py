@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import itertools
+import random
 from dataclasses import replace
 from datetime import date
 
@@ -269,6 +270,33 @@ def test_el_resultado_no_depende_del_orden_de_los_lotes() -> None:
         for lineas in (LINEAS, list(reversed(LINEAS))):
             renumeradas = [replace(x, id=i) for i, x in enumerate(lineas, start=50)]
             assert _decisiones(cfdis, renumeradas) == esperado
+
+
+def test_el_motivo_que_recibe_el_analista_es_cierto() -> None:
+    """Defecto: la factura que perdía su línea contra otra más cercana de la MISMA corrida recibía «excede la
+    tolerancia», aunque cabía en ella. En mil periodos al azar, cada motivo se vuelve a comprobar aquí."""
+    azar, vistas = random.Random(7), set()
+    for _ in range(1_000):
+        lineas = [CandidatoReporte(i, P, R_A, 400_000 + azar.choice((0, 700, 1_500, 3_000)), clave=f"L-{i}")
+                  for i in range(azar.randint(1, 4))]
+        bases = [400_000 + azar.choice((0, 700, 800, 1_500, 3_000, 9_000)) for _ in range(azar.randint(1, 5))]
+        cfdis = [CfdiEnCorrida(i, f"U-{i}", P, R_A, b * 116 // 100, E.VALIDADO, base_centavos=b,
+                               impuestos_centavos=b * 16 // 100) for i, b in enumerate(bases)]
+        decisiones = planear_corrida(cfdis, lineas, ReglasConciliacion(**TOL)).decisiones
+        amparadas = {v.reporte_id: c.uuid for c, v in decisiones if v.resultado is ResultadoMatch.MATCH}
+        for c, v in decisiones:
+            cuadran = {x.id for x in lineas
+                       if abs(c.base_centavos - x.comision_centavos) <= max(100, x.comision_centavos // 200)}
+            libres = cuadran - amparadas.keys()
+            vistas.add(regla := v.regla.value)
+            if v.resultado is ResultadoMatch.MATCH:
+                assert v.reporte_id in cuadran
+            elif regla == "REPORTE_YA_CONCILIADO":
+                assert cuadran and not libres and all(amparadas[x] in v.motivo for x in cuadran)
+            else:
+                assert (regla, bool(libres), bool(cuadran)) in {("EMPATE", True, True),
+                                                                ("FUERA_DE_TOLERANCIA", False, False)}
+    assert vistas == {"EXACTA", "EN_TOLERANCIA", "EMPATE", "REPORTE_YA_CONCILIADO", "FUERA_DE_TOLERANCIA"}
 
 
 def test_un_cfdi_ampara_un_solo_periodo_y_nunca_uno_anterior_a_su_emision() -> None:

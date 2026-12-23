@@ -318,6 +318,7 @@ def _sin_pareja(
     compatibles: Sequence[CandidatoReporte],
     libres_dentro: Sequence[CandidatoReporte],
     rivales: Sequence[str],
+    amparadas: dict[int, str],
     reglas: ReglasConciliacion,
 ) -> VeredictoConciliacion:
     """Veredicto de un CFDI que, terminadas las rondas, no se quedó con ninguna línea."""
@@ -328,13 +329,15 @@ def _sin_pareja(
         return _veredicto(ResultadoMatch.PARCIAL, R.EMPATE,
                           f"Empate: {monto} cuadra igual de bien con la(s) línea(s) {lineas}{con}. "
                           "El motor no elige la primera: lo decide el analista.", c, reglas)
-    ocupadas = [linea for linea in compatibles if linea.conciliado_con and _dentro(c, linea, reglas)]
+    ocupadas = [linea for linea in compatibles if linea.id in amparadas and _dentro(c, linea, reglas)]
     if ocupadas:
         linea = ocupadas[0] if len(ocupadas) == 1 else None
-        quien = ", ".join(sorted({o.conciliado_con or "" for o in ocupadas}))
+        quien = ", ".join(sorted(amparadas[x.id] for x in ocupadas))
+        cual = ("La línea que le corresponde ya la ampara el CFDI" if linea
+                else "Las líneas que le corresponden ya las amparan")
         return _veredicto(ResultadoMatch.PARCIAL, R.REPORTE_YA_CONCILIADO,
-                          f"La línea que le corresponde ya la ampara el CFDI {quien}: una línea no se "
-                          "concilia dos veces en automático. Lo decide el analista.", c, reglas, linea)
+                          f"{cual} {quien}: una línea no se concilia dos veces en automático. "
+                          "Lo decide el analista.", c, reglas, linea)
     if compatibles:
         cercanas = _mas_cercanas(c, compatibles, reglas)
         linea = cercanas[0] if len(cercanas) == 1 else None
@@ -373,6 +376,8 @@ def repartir(pendientes: Sequence[CfdiEnCorrida], lineas: Sequence[CandidatoRepo
     conjuntos: permutar la entrada o sus ids no cambia el resultado.
     """
     libres = {linea.id: linea for linea in lineas if not linea.conciliado_con}
+    #: Quién ampara cada línea ocupada: los pares vigentes y los que se forman en este mismo reparto.
+    amparadas = {linea.id: linea.conciliado_con for linea in lineas if linea.conciliado_con}
     por_asignar = {c.uuid: c for c in pendientes}
     resultado: dict[str, VeredictoConciliacion] = {}
     while True:
@@ -394,6 +399,7 @@ def repartir(pendientes: Sequence[CfdiEnCorrida], lineas: Sequence[CandidatoRepo
             break
         for c, linea in pares:
             resultado[c.uuid] = _par(c, linea, reglas)
+            amparadas[linea.id] = c.uuid
             del por_asignar[c.uuid]
             del libres[linea.id]
     for u, c in por_asignar.items():
@@ -403,7 +409,7 @@ def repartir(pendientes: Sequence[CfdiEnCorrida], lineas: Sequence[CandidatoRepo
             otro.uuid for otro in por_asignar.values() if otro.uuid != u
             and any(_compatible(otro, x) and _dentro(otro, x, reglas) for x in libres_dentro)
         })
-        resultado[u] = _sin_pareja(c, compatibles, libres_dentro, rivales, reglas)
+        resultado[u] = _sin_pareja(c, compatibles, libres_dentro, rivales, amparadas, reglas)
     return resultado
 
 
