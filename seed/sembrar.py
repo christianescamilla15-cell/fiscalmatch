@@ -429,7 +429,7 @@ def _sembrar_reportes(db, agencias: list[Agencia], cfdis: dict[str, Cfdi], base:
             cfdi = cfdis[plan.clave]
             referencia = cfdi.total_centavos if base == "total" else cfdi.subtotal_centavos
             comision = referencia - plan.desviacion_centavos
-            # Ticket promedio de comisión: ~$425.00 por boleto.
+            # Comisión promedio: ~$425.00 por venta.
             lineas.append(LineaReporte(agencia.rfc, comision, max(1, comision // 42_500)))
         cargar_reporte(
             db,
