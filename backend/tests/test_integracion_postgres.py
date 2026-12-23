@@ -14,6 +14,7 @@ import ast
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
@@ -42,39 +43,33 @@ ESPERA = 0.6          # lo que la primera transacción retiene su candado antes 
 
 
 def _en_paralelo(primera: Callable[[Session], object], segunda: Callable[[Session], object]) -> list:
-    """Corre `primera` (escribe, avisa, espera y confirma) y `segunda` (arranca tras el aviso)."""
+    """Corre `primera` (escribe, avisa, espera y confirma) y `segunda` (arranca tras el aviso).
+
+    Lo que falle dentro de un hilo sale aquí: `result()` lo vuelve a lanzar en la prueba.
+    """
     escribio = threading.Event()
-    resultados: list = [None, None]
-    errores: list[BaseException] = []
 
-    def _uno() -> None:
+    def _uno() -> object:
         with SessionLocal() as sesion:
             try:
-                resultados[0] = primera(sesion)
+                resultado = primera(sesion)
                 sesion.flush()
-                escribio.set()
-                time.sleep(ESPERA)
-                sesion.commit()
-            except BaseException as exc:  # noqa: BLE001 — se reporta en el hilo principal
-                errores.append(exc)
-                escribio.set()
+            finally:
+                escribio.set()      # aunque falle, la segunda no se queda esperando
+            time.sleep(ESPERA)
+            sesion.commit()
+            return resultado
 
-    def _dos() -> None:
-        escribio.wait(timeout=10)
+    def _dos() -> object:
+        assert escribio.wait(timeout=10), "la primera transacción nunca avisó"
         with SessionLocal() as sesion:
-            try:
-                resultados[1] = segunda(sesion)
-                sesion.commit()
-            except BaseException as exc:  # noqa: BLE001
-                errores.append(exc)
+            resultado = segunda(sesion)
+            sesion.commit()
+            return resultado
 
-    hilos = [threading.Thread(target=_uno), threading.Thread(target=_dos)]
-    for hilo in hilos:
-        hilo.start()
-    for hilo in hilos:
-        hilo.join(timeout=30)
-    assert errores == []
-    return resultados
+    with ThreadPoolExecutor(max_workers=2) as hilos:
+        futuros = [hilos.submit(_uno), hilos.submit(_dos)]
+        return [futuro.result(timeout=30) for futuro in futuros]
 
 
 def _cfdi(bd, escenario, total: int = 1_160_000) -> int:
