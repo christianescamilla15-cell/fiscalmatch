@@ -44,11 +44,14 @@ from app.core.db import SessionLocal, engine  # noqa: E402
 from app.domain.models import (  # noqa: E402
     Agencia,
     Base,
+    CargaReporteVenta,
     Cfdi,
     Conciliacion,
+    CorridaConciliacion,
     EstadoCfdi,
     EventoAuditoria,
     MetodoMatch,
+    ParCorrida,
     ReporteVenta,
     ResultadoMatch,
     Rol,
@@ -77,9 +80,15 @@ except ImportError as exc:  # pragma: no cover
     raise _faltante("la validación fiscal de `app.services.validacion`", exc) from exc
 
 try:
-    from app.services.conciliacion import conciliar_cfdi, resolver_manual  # noqa: E402
+    from app.services.conciliacion import ReglasConciliacion, resolver_manual  # noqa: E402
+    from app.services.corridas import conciliar_periodo  # noqa: E402
 except ImportError as exc:  # pragma: no cover
     raise _faltante("el motor de `app.services.conciliacion`", exc) from exc
+
+try:
+    from app.services.reportes import LineaReporte, ReporteDeclarado, cargar_reporte  # noqa: E402
+except ImportError as exc:  # pragma: no cover
+    raise _faltante("la carga de reportes de `app.services.reportes`", exc) from exc
 
 
 # ========================================================================================
@@ -192,10 +201,10 @@ PLAN: tuple[PlanCfdi, ...] = (
     PlanCfdi("R-RECHAZO-03", 3, "2026-07-P2", 87_900, None, defecto=DEFECTO_VERSION, serie="B"),
 )
 
-#: Contra qué importe del CFDI se calibra la comisión devengada del reporte de venta.
-#: `conciliar_cfdi()` compara el TOTAL del comprobante, así que ese es el primer intento;
-#: "subtotal" queda como red de seguridad por si el motor cambiara de criterio.
-BASES_DE_CALIBRACION: tuple[str, ...] = ("total", "subtotal")
+#: Contra qué importe del CFDI se calibra la comisión devengada del reporte de venta. Con la base por
+#: omisión (BASE, ADR 0006) el motor compara SubTotal − Descuento, así que ése es el primer intento;
+#: "total" queda para FM_BASE_CONCILIACION=NETO.
+BASES_DE_CALIBRACION: tuple[str, ...] = ("subtotal", "total")
 
 
 # ========================================================================================
@@ -240,7 +249,8 @@ def _avisar_contrato_periodo() -> None:
 
 def _limpiar(db) -> None:
     """Borra todo en orden seguro de llaves foráneas."""
-    for modelo in (EventoAuditoria, Conciliacion, Validacion, Cfdi, ReporteVenta, Usuario, Agencia):
+    for modelo in (EventoAuditoria, ParCorrida, CorridaConciliacion, Conciliacion, Validacion, Cfdi,
+                   ReporteVenta, CargaReporteVenta, Usuario, Agencia):
         db.query(modelo).delete(synchronize_session=False)
     db.commit()
     db.expire_all()
@@ -398,7 +408,8 @@ def _crear_y_validar_cfdis(db, agencias, usuarios, settings) -> dict[str, Cfdi]:
 
 
 def _sembrar_reportes(db, agencias: list[Agencia], cfdis: dict[str, Cfdi], base: str) -> int:
-    """Un reporte de venta por cada (quincena, agencia) de la rejilla: 3 × 6 = 18.
+    """Un reporte de venta por quincena con una línea por agencia de la rejilla, cargado con el
+    servicio REAL (`cargar_reporte`): encabezado declarado + líneas, cuadre interno incluido.
 
     La comisión devengada se calibra restando la desviación planeada al importe del CFDI,
     de modo que el motor de conciliación produzca exactamente la diferencia buscada.
@@ -410,6 +421,7 @@ def _sembrar_reportes(db, agencias: list[Agencia], cfdis: dict[str, Cfdi], base:
     }
     creados = 0
     for periodo in PERIODOS:
+        lineas = []
         for indice, agencia in enumerate(agencias):
             plan = por_celda.get((periodo, indice))
             if plan is None:
@@ -417,39 +429,35 @@ def _sembrar_reportes(db, agencias: list[Agencia], cfdis: dict[str, Cfdi], base:
             cfdi = cfdis[plan.clave]
             referencia = cfdi.total_centavos if base == "total" else cfdi.subtotal_centavos
             comision = referencia - plan.desviacion_centavos
-            db.add(
-                ReporteVenta(
-                    periodo=periodo,
-                    rfc_agencia=agencia.rfc,
-                    comision_centavos=comision,
-                    # Ticket promedio de comisión: ~$425.00 por boleto.
-                    boletos=max(1, comision // 42_500),
-                    referencia=f"RV-{periodo}-{agencia.rfc}",
-                )
-            )
-            creados += 1
+            # Comisión promedio: ~$425.00 por venta.
+            lineas.append(LineaReporte(agencia.rfc, comision, max(1, comision // 42_500)))
+        cargar_reporte(
+            db,
+            ReporteDeclarado(periodo=periodo, referencia=f"RV-{periodo}",
+                             total_declarado_centavos=sum(linea.comision_centavos for linea in lineas),
+                             lineas_declaradas=len(lineas), lineas=tuple(lineas)),
+            actor="admin@fiscalmatch.dev",
+        )
+        creados += len(lineas)
     db.flush()
     return creados
 
 
 def _conciliar_todos(db, cfdis: dict[str, Cfdi], settings) -> None:
-    """Corre el motor real sobre cada CFDI validado. Los rechazados ni se tocan."""
-    for cfdi in cfdis.values():
-        if cfdi.estado is not EstadoCfdi.VALIDADO:
-            continue
-        conciliar_cfdi(
-            db,
-            cfdi,
-            tolerancia_centavos=settings.tolerancia_centavos,
-            tolerancia_porcentaje=settings.tolerancia_porcentaje,
-        )
+    """Corre la corrida REAL de cada periodo (la misma de `POST /api/periodos/{periodo}/conciliar`)."""
+    reglas = ReglasConciliacion.desde(settings)
+    for periodo in sorted({cfdi.periodo for cfdi in cfdis.values()}):
+        conciliar_periodo(db, periodo, reglas=reglas, actor="sembrar.py")
     db.flush()
 
 
 def _deshacer_conciliacion(db, cfdis: dict[str, Cfdi]) -> None:
     """Vuelve al punto posterior a la validación para reintentar con otra calibración."""
+    db.query(ParCorrida).delete(synchronize_session=False)
+    db.query(CorridaConciliacion).delete(synchronize_session=False)
     db.query(Conciliacion).delete(synchronize_session=False)
     db.query(ReporteVenta).delete(synchronize_session=False)
+    db.query(CargaReporteVenta).delete(synchronize_session=False)
     db.flush()
     db.expire_all()
     for cfdi in cfdis.values():

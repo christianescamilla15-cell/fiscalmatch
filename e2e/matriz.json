@@ -1,0 +1,132 @@
+{
+  "descripcion": "E2E del portal por rol: matriz rol × pantalla × función y escenarios dorados. Los valores esperados salen del PLAN declarado a mano en seed/sembrar.py (make seed); backend/tests/test_matriz_portal.py los recalcula con aritmética propia y exige que coincidan.",
+  "datos": "seed/sembrar.py --reset sobre la pila local (docker compose); contraseña de demostración demo1234",
+  "modos": {
+    "ensayo": "no abre navegador: valida la matriz y lista los pasos",
+    "lectura": "por omisión: sólo escenarios que no cambian datos de negocio (el inicio de sesión y la exportación sí dejan su evento en la bitácora)",
+    "ejecutar": "además corre el escenario de escritura; exige E2E_CANDADO igual a su id y que el portal sea local"
+  },
+  "roles": {
+    "AGENCIA": {
+      "usuario": "agencia1@fiscalmatch.dev",
+      "pista": "Agencia",
+      "nombre": "Mariana Zepeda",
+      "agencia": "VIAJES MONTEALBAN SA DE CV",
+      "rfc": "VMO150312QJ4"
+    },
+    "ANALISTA": {
+      "usuario": "analista1@fiscalmatch.dev",
+      "pista": "Analista",
+      "nombre": "Renata Salcedo"
+    }
+  },
+  "pantallas": ["Acceso", "Mis CFDIs", "Dictamen del comprobante", "Panel de conciliación", "Cola de excepciones", "Resolver excepción", "Bitácora"],
+  "matriz": [
+    { "rol": "AGENCIA", "pantalla": "Acceso", "funcion": "iniciar sesión con la pista de demostración", "permitida": true, "escenarios": ["L01"] },
+    { "rol": "AGENCIA", "pantalla": "Mis CFDIs", "funcion": "ver sus comprobantes y su suma", "permitida": true, "escenarios": ["L02"] },
+    { "rol": "AGENCIA", "pantalla": "Mis CFDIs", "funcion": "ver comprobantes de otra agencia", "permitida": false, "escenarios": ["L03"] },
+    { "rol": "AGENCIA", "pantalla": "Dictamen del comprobante", "funcion": "ver por qué se rechazó", "permitida": true, "escenarios": ["L04"] },
+    { "rol": "AGENCIA", "pantalla": "Dictamen del comprobante", "funcion": "ver la diferencia contra el reporte", "permitida": true, "escenarios": ["L05"] },
+    { "rol": "AGENCIA", "pantalla": "Panel de conciliación", "funcion": "ver el panel, exportar o la bitácora", "permitida": false, "escenarios": ["L06"] },
+    { "rol": "ANALISTA", "pantalla": "Acceso", "funcion": "iniciar sesión con la pista de demostración", "permitida": true, "escenarios": ["L07"] },
+    { "rol": "ANALISTA", "pantalla": "Panel de conciliación", "funcion": "ver las cifras del tablero", "permitida": true, "escenarios": ["L08"] },
+    { "rol": "ANALISTA", "pantalla": "Cola de excepciones", "funcion": "ver la cola con sus diferencias", "permitida": true, "escenarios": ["L09", "L10"] },
+    { "rol": "ANALISTA", "pantalla": "Resolver excepción", "funcion": "abrir y cancelar sin cambiar nada", "permitida": true, "escenarios": ["L11"] },
+    { "rol": "ANALISTA", "pantalla": "Resolver excepción", "funcion": "aceptar una excepción", "permitida": true, "escenarios": ["E01"] },
+    { "rol": "ANALISTA", "pantalla": "Panel de conciliación", "funcion": "exportar el corte a CSV", "permitida": true, "escenarios": ["L12"] },
+    { "rol": "ANALISTA", "pantalla": "Bitácora", "funcion": "consultar la bitácora", "permitida": true, "escenarios": ["L13"] },
+    { "rol": "ANALISTA", "pantalla": "Acceso", "funcion": "cerrar sesión", "permitida": true, "escenarios": ["L14"] }
+  ],
+  "escenarios": [
+    {
+      "id": "L01", "modo": "lectura", "rol": "AGENCIA", "pantalla": "Acceso",
+      "pasos": ["abrir el portal", "clic en la pista «Agencia»", "Entrar"],
+      "esperado": { "titulo": "Mis CFDIs de comisión", "barra": "Mariana Zepeda" },
+      "fuente": "seed: usuario agencia1 de VIAJES MONTEALBAN SA DE CV"
+    },
+    {
+      "id": "L02", "modo": "lectura", "rol": "AGENCIA", "pantalla": "Mis CFDIs",
+      "pasos": ["entrar como agencia", "leer el encabezado y la tabla"],
+      "esperado": { "comprobantes": 5, "suma": "$48,210.77", "folios": ["A-1001", "A-1002", "A-1003", "A-1004", "B-1005"] },
+      "fuente": "seed: M-EXACTO-04, M-TOLER-01, P-PARCIAL-04, N-NOMATCH-01 y R-RECHAZO-01 (agencia 0)"
+    },
+    {
+      "id": "L03", "modo": "lectura", "rol": "AGENCIA", "pantalla": "Mis CFDIs",
+      "pasos": ["entrar como agencia", "abrir el dictamen de cada comprobante"],
+      "esperado": { "emisor_de_todos": "VMO150312QJ4" },
+      "fuente": "frontera por agencia (docs/reglas.md S2): sólo ve los de su RFC"
+    },
+    {
+      "id": "L04", "modo": "lectura", "rol": "AGENCIA", "pantalla": "Dictamen del comprobante",
+      "pasos": ["entrar como agencia", "abrir el folio B-1005"],
+      "esperado": { "folio": "B-1005", "estado": "RECHAZADO", "regla_reprobada": "TOTALES_COHERENTES", "total": "$4,964.00" },
+      "fuente": "seed: R-RECHAZO-01, Total con $150.00 de más"
+    },
+    {
+      "id": "L05", "modo": "lectura", "rol": "AGENCIA", "pantalla": "Dictamen del comprobante",
+      "pasos": ["entrar como agencia", "abrir el folio A-1003"],
+      "esperado": { "folio": "A-1003", "resultado": "PARCIAL", "cfdi": "$11,053.00", "reporte": "$11,326.50", "diferencia": "−$273.50" },
+      "fuente": "seed: P-PARCIAL-04, base del CFDI contra su línea (base contra base), desviación −$273.50"
+    },
+    {
+      "id": "L06", "modo": "lectura", "rol": "AGENCIA", "pantalla": "Panel de conciliación",
+      "pasos": ["entrar como agencia", "buscar el panel, la exportación y la bitácora"],
+      "esperado": { "ausentes": ["Panel de conciliación", "Exportar CSV", "Bitácora"] },
+      "fuente": "docs/reglas.md S5: la agencia no entra a la operación"
+    },
+    {
+      "id": "L07", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Acceso",
+      "pasos": ["abrir el portal", "clic en la pista «Analista»", "Entrar"],
+      "esperado": { "titulo": "Panel de conciliación", "barra": "Renata Salcedo" },
+      "fuente": "seed: usuario analista1"
+    },
+    {
+      "id": "L08", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Panel de conciliación",
+      "pasos": ["entrar como analista", "leer las cuatro tarjetas"],
+      "esperado": { "recibidos": "24", "conciliados": "14", "porcentaje": "58% del total", "en_excepcion": "7", "monto_conciliado": "$106,576.97", "facturado": "de $185,380.19 facturados" },
+      "fuente": "seed: 13 MATCH del motor + P-PARCIAL-05 aceptada a mano; 4 PARCIAL y 3 NO_MATCH en la cola"
+    },
+    {
+      "id": "L09", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Cola de excepciones",
+      "pasos": ["entrar como analista", "leer la cola"],
+      "esperado": { "filas": 7, "contador": "7", "parciales": 4, "sin_reporte": 3 },
+      "fuente": "seed: P-PARCIAL-01..04 y N-NOMATCH-01..03"
+    },
+    {
+      "id": "L10", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Cola de excepciones",
+      "pasos": ["entrar como analista", "buscar la excepción de ATP081124RB7 en 2026-06-P2"],
+      "esperado": { "rfc": "ATP081124RB7", "periodo": "2026-06-P2", "cfdi": "$2,689.00", "reporte": "$2,564.00", "diferencia": "+$125.00", "resultado": "PARCIAL" },
+      "fuente": "seed: P-PARCIAL-01, base del CFDI contra su línea (base contra base), desviación +$125.00"
+    },
+    {
+      "id": "L11", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Resolver excepción",
+      "pasos": ["entrar como analista", "Resolver en la primera fila", "Aceptar deshabilitado sin nota", "Cancelar"],
+      "esperado": { "aceptar_sin_nota": "deshabilitado", "filas_despues": 7 },
+      "fuente": "la nota es obligatoria (mínimo 5 caracteres) y cancelar no escribe"
+    },
+    {
+      "id": "L12", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Panel de conciliación",
+      "pasos": ["entrar como analista", "↓ Exportar CSV"],
+      "esperado": { "filas": 24, "columnas": "uuid,rfc_emisor,periodo,total,resultado,diferencia,estado,regla", "suma_total": "185380.19" },
+      "fuente": "seed: 24 CFDIs; total facturado $185,380.19"
+    },
+    {
+      "id": "L13", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Bitácora",
+      "pasos": ["entrar como analista", "pestaña Bitácora"],
+      "esperado": { "acciones": ["SIEMBRA_INICIAL", "CARGA_CFDI", "RESOLUCION_EXCEPCION", "LOGIN"], "actor_del_login": "analista1@fiscalmatch.dev" },
+      "fuente": "seed: bitácora de ejemplo + el inicio de sesión del propio escenario"
+    },
+    {
+      "id": "L14", "modo": "lectura", "rol": "ANALISTA", "pantalla": "Acceso",
+      "pasos": ["entrar como analista", "Salir", "recargar"],
+      "esperado": { "vuelve_a": "Entrar" },
+      "fuente": "cerrar sesión borra el token: recargar no regresa al panel"
+    },
+    {
+      "id": "E01", "modo": "escritura", "candado": "E01", "rol": "ANALISTA", "pantalla": "Resolver excepción",
+      "pasos": ["entrar como analista", "Resolver la excepción de ATP081124RB7 en 2026-06-P2", "escribir la nota", "Aceptar"],
+      "esperado": { "mensaje": "aceptada como conciliada", "conciliados": "15", "en_excepcion": "6", "filas": 6, "accion_en_bitacora": "RESOLUCION_MANUAL" },
+      "fuente": "seed: P-PARCIAL-01 pasa a CONCILIADO por criterio humano"
+    }
+  ]
+}

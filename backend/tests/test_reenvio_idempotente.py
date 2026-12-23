@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from app.domain.models import Cfdi, Conciliacion, EventoAuditoria, ReporteVenta, Validacion
 
-from apoyo import RFC_ALFA, cargar, nuevo_uuid, total_de, xml_cfdi
+from apoyo import RFC_ALFA, cargar, conciliar_periodo_api, nuevo_uuid, xml_cfdi
 
 PERIODO = "2026-09-P1"
 
@@ -37,8 +37,7 @@ def _foto_conciliacion(bd) -> tuple:
 
 
 def _con_reporte(bd, subtotal: int, desviacion: int = 0) -> None:
-    bd.add(ReporteVenta(periodo=PERIODO, rfc_agencia=RFC_ALFA,
-                        comision_centavos=total_de(subtotal) - desviacion))
+    bd.add(ReporteVenta(periodo=PERIODO, rfc_agencia=RFC_ALFA, comision_centavos=subtotal - desviacion))
     bd.commit()
 
 
@@ -47,6 +46,7 @@ def test_reenviar_el_mismo_cfdi_responde_409_y_no_cambia_nada(cliente, bd, escen
     xml = xml_cfdi(subtotal_centavos=1_000_000)
     primera = cargar(cliente, escenario.como("alfa"), xml)
     assert primera.status_code == 201
+    conciliar_periodo_api(cliente, escenario.como("analista"), PERIODO)
     antes, foto = _conteos(bd), _foto_conciliacion(bd)
 
     segunda = cargar(cliente, escenario.como("alfa"), xml, nombre="otra-vez.xml")
@@ -54,7 +54,7 @@ def test_reenviar_el_mismo_cfdi_responde_409_y_no_cambia_nada(cliente, bd, escen
     assert segunda.status_code == 409
     assert "ya fue cargado" in segunda.json()["detail"]
     assert _conteos(bd) == antes
-    assert antes == {"cfdis": 1, "validaciones": 11, "conciliaciones": 1, "cargas_auditadas": 1}
+    assert antes == {"cfdis": 1, "validaciones": 13, "conciliaciones": 1, "cargas_auditadas": 1}
     assert _foto_conciliacion(bd) == foto
 
 
@@ -108,4 +108,4 @@ def test_reenvio_concurrente_del_mismo_uuid_deja_una_sola_fila(postgres, cliente
         hilo.join(timeout=30)
 
     assert sorted(codigos) == [201, 409, 409, 409]
-    assert _conteos(bd) == {"cfdis": 1, "validaciones": 11, "conciliaciones": 1, "cargas_auditadas": 1}
+    assert _conteos(bd) == {"cfdis": 1, "validaciones": 13, "conciliaciones": 0, "cargas_auditadas": 1}

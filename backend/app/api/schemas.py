@@ -6,10 +6,11 @@ entera —nunca con float— para que la vista no pueda introducir un redondeo.
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from app.domain.models import EstadoCfdi, MetodoMatch, ResultadoMatch, Rol
 
@@ -42,8 +43,10 @@ _DESCRIPCION_ERRORES: dict[int, str] = {
     401: "Sin token Bearer válido, token vencido o usuario inactivo",
     403: "El rol del usuario o su agencia no permiten la operación",
     404: "No existe el recurso pedido",
-    409: "Conflicto con el estado actual: UUID ya cargado o transición inválida",
-    422: "Petición inválida, o CFDI rechazado por la validación fiscal (queda archivado como RECHAZADO)",
+    409: "Conflicto con el estado actual: UUID ya cargado, transición inválida, reporte que contradice lo "
+         "cargado o corrida detenida porque reduciría lo conciliado",
+    422: "Petición inválida, CFDI rechazado por la validación fiscal (queda archivado como RECHAZADO) o "
+         "reporte de venta que no cuadra con su encabezado",
 }
 
 
@@ -119,6 +122,14 @@ class ConciliacionOut(_Desde):
     resultado: ResultadoMatch
     diferencia_centavos: int = 0
     motivo: str = ""
+    #: Regla que decidió (EXACTA, EN_TOLERANCIA, FUERA_DE_TOLERANCIA, SIN_REPORTE, REPORTE_YA_CONCILIADO,
+    #: EMPATE, IVA_DISTINTO, METODO_PAGO, BAJA_MANUAL, CANCELADO_SAT). Vacía antes del 25-nov-2026.
+    regla: str = ""
+    #: Lo que se comparó del CFDI (su base o su Total, según `base_comparacion`) contra |comisión|.
+    monto_comparado_centavos: int = 0
+    base_comparacion: str = ""
+    #: Comisión de la línea del reporte contra la que se comparó (con su signo); None si no hubo línea.
+    comision_centavos: int | None = None
     metodo: MetodoMatch
     resuelta_por_id: int | None = None
     nota_resolucion: str | None = None
@@ -128,7 +139,6 @@ class ConciliacionOut(_Desde):
     @property
     def diferencia_formateada(self) -> str:
         return formatear_centavos(self.diferencia_centavos) or "0.00"
-
 
 class ReporteVentaOut(_Desde):
     id: int
@@ -160,6 +170,15 @@ class CfdiOut(_Desde):
     impuestos_centavos: int = 0
     total_centavos: int
     moneda: str = "MXN"
+    tipo_comprobante: str = "I"
+    descuento_centavos: int = 0
+    retenciones_centavos: int = 0
+    metodo_pago: str = ""
+    forma_pago: str = ""
+    #: XML (el original) o METADATOS (registro previo, aún sin XML).
+    origen: str = "XML"
+    #: Por qué quedó NO_CONCILIABLE o CANCELADO.
+    motivo_estado: str = ""
     nombre_archivo: str
     estado: EstadoCfdi
     agencia_id: int
@@ -171,6 +190,12 @@ class CfdiOut(_Desde):
     @property
     def total_formateado(self) -> str:
         return formatear_centavos(self.total_centavos) or "0.00"
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def base_centavos(self) -> int:
+        """SubTotal − Descuento: lo que se compara contra la comisión con la base BASE (ADR 0006)."""
+        return self.subtotal_centavos - self.descuento_centavos
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -205,6 +230,8 @@ class ResolverIn(BaseModel):
 
     aceptar: bool
     nota: str = Field(default="", max_length=500)
+    #: Al aceptar (p. ej. un EMPATE), la línea del reporte que el analista elige; debe estar libre.
+    reporte_id: int | None = None
 
 
 class EventoAuditoriaOut(_Desde):
@@ -249,3 +276,119 @@ class ResumenOut(BaseModel):
     @property
     def diferencia_total_formateada(self) -> str:
         return formatear_centavos(self.diferencia_total_centavos) or "0.00"
+
+
+# --------------------------------------------------------------------------- #
+# Reporte de venta y corridas por periodo
+# --------------------------------------------------------------------------- #
+
+PATRON_PERIODO = r"^\d{4}-(0[1-9]|1[0-2])-P[12]$"
+PATRON_UUID = r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
+
+
+class LineaReporteIn(BaseModel):
+    rfc_agencia: str = Field(min_length=12, max_length=13)
+    #: Positiva: comisión (la ampara un I). Negativa: devolución o ajuste (la ampara un E). Cero: nada.
+    comision_centavos: int
+    boletos: int = Field(default=0, ge=0)
+    #: Clave de la línea en el sistema de ventas; sin ella se deriva RFC#n.
+    clave: str = Field(default="", max_length=80)
+
+
+class ReporteVentaIn(BaseModel):
+    """Reporte de venta de UN periodo: encabezado declarado + líneas (una por agencia)."""
+
+    periodo: str = Field(pattern=PATRON_PERIODO, description='Ej. "2026-09-P1"')
+    referencia: str = Field(default="", max_length=60)
+    total_declarado_centavos: int = Field(description="Suma de comisiones que declara el encabezado")
+    lineas_declaradas: int = Field(ge=0)
+    lineas: list[LineaReporteIn] = Field(max_length=10_000)
+
+
+class CargaReporteOut(_Desde):
+    id: int
+    periodo: str
+    referencia: str
+    huella: str
+    lineas_declaradas: int
+    total_declarado_centavos: int
+    cargada_por: str
+    cargada_en: datetime
+    #: False si el mismo reporte ya estaba cargado: no se tocó nada.
+    nueva: bool = True
+
+
+class CorridaOut(_Desde):
+    """Corrida del motor sobre un periodo con sus cifras de control (docs/reglas.md, sección 12)."""
+
+    id: int
+    periodo: str
+    estado: str
+    ejecutada_por: str
+    ejecutada_en: datetime
+    reglas: dict[str, Any] = Field(default_factory=dict)
+    restaurada_desde_id: int | None = None
+    cargados: int
+    rechazados: int
+    no_conciliables: int
+    cancelados: int
+    previos_sin_xml: int
+    recibidos: int
+    conciliados: int
+    excepciones: int
+    pendientes: int
+    lineas: int
+    lineas_conciliadas: int
+    lineas_sin_factura: int
+    lineas_en_cero: int
+    importe_conciliado_cfdi_centavos: int
+    importe_conciliado_reporte_centavos: int
+    diferencia_conciliada_centavos: int
+    conciliado_sin_reporte_centavos: int
+    importe_sin_factura_centavos: int
+    total_reportado_centavos: int
+    total_declarado_centavos: int | None = None
+    cuadra: bool
+    descuadres: list[str] = Field(default_factory=list)
+    reducciones_legitimas: list[str] = Field(default_factory=list)
+    detalle: str = ""
+
+    @field_validator("reglas", "reducciones_legitimas", mode="before")
+    @classmethod
+    def _json(cls, valor: Any) -> Any:
+        return json.loads(valor) if isinstance(valor, str) else valor
+
+    @field_validator("descuadres", mode="before")
+    @classmethod
+    def _desde_json(cls, valor: Any) -> Any:
+        return json.loads(valor) if isinstance(valor, str) else valor
+
+
+class CancelacionIn(BaseModel):
+    """Cancelación ante el SAT registrada por el analista (p. ej. con el acuse o la consulta de estatus)."""
+
+    motivo: str = Field(min_length=5, max_length=250)
+
+
+class BajaIn(BaseModel):
+    """Baja de una conciliación vigente decidida por una persona: queda su nombre y el motivo."""
+
+    motivo: str = Field(min_length=5, max_length=500)
+
+
+class RestaurarIn(BaseModel):
+    """Volver a los pares de una corrida anterior: por su id, o la última aplicada hasta una fecha."""
+
+    corrida_id: int | None = None
+    hasta: datetime | None = None
+    motivo: str = Field(min_length=5, max_length=300)
+
+
+class PrevioIn(BaseModel):
+    """Registro previo de un CFDI desde sus metadatos (aún sin XML); el original lo sustituye al llegar."""
+
+    uuid: str = Field(pattern=PATRON_UUID)
+    rfc_emisor: str = Field(min_length=12, max_length=13)
+    fecha_emision: date
+    total_centavos: int
+    tipo_comprobante: str = Field(default="I", pattern="^[IEPTN]$")

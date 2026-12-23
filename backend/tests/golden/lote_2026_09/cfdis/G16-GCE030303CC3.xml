@@ -3,7 +3,7 @@
   <cfdi:Emisor Rfc="GCE030303CC3" Nombre="AGENCIA GOLDEN GAMA SA DE CV" RegimenFiscal="601"/>
   <cfdi:Receptor Rfc="FMA240101AB1" Nombre="FISCALMATCH SA DE CV" DomicilioFiscalReceptor="06600" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
   <cfdi:Conceptos>
-    <cfdi:Concepto ClaveProdServ="80141600" Cantidad="1" ClaveUnidad="E48" Unidad="Servicio" Descripcion="Comisión del lote golden · importe mayor a INT32 ($30,000,000.01)" ValorUnitario="25862068.97" Importe="25862068.97" ObjetoImp="02">
+    <cfdi:Concepto ClaveProdServ="80141600" Cantidad="1" ClaveUnidad="E48" Unidad="Servicio" Descripcion="Comisión del lote golden · base mayor a INT32 ($25,862,068.97)" ValorUnitario="25862068.97" Importe="25862068.97" ObjetoImp="02">
       <cfdi:Impuestos>
         <cfdi:Traslados>
           <cfdi:Traslado Base="25862068.97" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="4137931.04"/>

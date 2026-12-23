@@ -1,0 +1,17 @@
+{
+  "name": "fiscalmatch-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "description": "E2E del portal de FiscalMatch por rol (Playwright) contra la pila local sembrada; nunca contra otra.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
+  }
+}

@@ -14,13 +14,12 @@
  *   GET  /api/cfdis                   -> CfdiOut[]        (AGENCIA solo ve lo suyo)
  *   GET  /api/cfdis/{id}              -> CfdiDetalleOut
  *
- * Superficie del panel de analista. Los esquemas ya existen (`ResumenOut`,
- * `ResolverIn`, `EventoAuditoriaOut`) pero el router aun no se publica, asi que
- * cada lectura degrada con dignidad si responde 404:
- *   GET  /api/conciliaciones/resumen        -> ResumenOut          | se calcula en el navegador
+ * Superficie del panel de analista (router de operacion, solo ANALISTA y ADMIN). Las
+ * lecturas conservan un respaldo si la ruta respondiera 404 (version vieja de la API):
+ *   GET  /api/resumen                       -> ResumenOut          | se calcula en el navegador
  *   POST /api/conciliaciones/{id}/resolver  -> ConciliacionOut     | sin respaldo: no se adivina una mutacion
- *   GET  /api/conciliaciones/export.csv     -> text/csv            | se arma en el navegador
- *   GET  /api/auditoria                     -> EventoAuditoriaOut[]| sin respaldo: es la fuente de verdad
+ *   GET  /api/exportar.csv                  -> text/csv            | se arma en el navegador
+ *   GET  /api/auditoria?limit=100           -> EventoAuditoriaOut[]| sin respaldo: es la fuente de verdad
  *
  * La cola de excepciones NO usa endpoint propio: sale de `GET /cfdis?estado=EN_EXCEPCION`,
  * que ya devuelve la conciliacion anidada.
@@ -47,6 +46,8 @@ export type EstadoCfdi =
   | 'RECHAZADO'
   | 'CONCILIADO'
   | 'EN_EXCEPCION'
+  | 'NO_CONCILIABLE'
+  | 'CANCELADO'
 
 export type ResultadoMatch = 'MATCH' | 'PARCIAL' | 'NO_MATCH'
 
@@ -89,8 +90,14 @@ export interface ConciliacionDTO {
   cfdi_id: number
   reporte_id: number | null
   resultado: ResultadoMatch
-  /** Signo conservado: positiva = el CFDI factura de MAS que la comision devengada. */
+  /** Monto comparado − |comision|: positiva = el CFDI ampara de MAS que la linea. */
   diferencia_centavos: number
+  /** Lo que se comparo del CFDI (su base, SubTotal − Descuento, o su Total con la base NETO). */
+  monto_comparado_centavos: number
+  base_comparacion: string
+  /** Comision de la linea del reporte (negativa si es una devolucion); null si no hubo linea. */
+  comision_centavos: number | null
+  regla: string
   motivo: string
   metodo: MetodoMatch
   resuelta_por_id: number | null
@@ -111,6 +118,9 @@ export interface CfdiDTO {
   impuestos_centavos: number
   total_centavos: number
   moneda: string
+  /** I y E se concilian; P y T no; CANCELADO o NO_CONCILIABLE traen su motivo. */
+  tipo_comprobante: string
+  motivo_estado: string
   nombre_archivo: string
   estado: EstadoCfdi
   agencia_id: number
@@ -155,8 +165,10 @@ export interface Excepcion {
   cfdi: CfdiDTO
   resultado: ResultadoMatch
   diferencia_centavos: number
-  /** Comision segun el reporte de venta; null si no hubo reporte contra que cruzar. */
+  /** Comision segun el reporte de venta; null si no hubo linea contra que cruzar. */
   reportado_centavos: number | null
+  /** Lo que se comparo del CFDI contra la comision (la misma base en los dos lados). */
+  comparado_centavos: number
   motivo: string
 }
 
@@ -322,13 +334,13 @@ async function pedirCrudo(ruta: string, opciones: RequestInit = {}): Promise<Res
   try {
     respuesta = await fetch(`${BASE_API}${ruta}`, { ...opciones, headers: cabeceras })
   } catch {
-    throw new ErrorApi(0, 'No se pudo contactar la API. Revisa que el servicio este arriba.')
+    throw new ErrorApi(0, 'No se pudo contactar la API. Revisa que el servicio esté arriba.')
   }
 
   if (respuesta.status === 401) {
     limpiarSesion()
     window.dispatchEvent(new CustomEvent(EVENTO_SESION_EXPIRADA))
-    throw new ErrorApi(401, 'La sesion expiro o las credenciales no son validas.')
+    throw new ErrorApi(401, 'La sesión expiró o las credenciales no son válidas.')
   }
   if (!respuesta.ok) {
     throw new ErrorApi(respuesta.status, await mensajeDeError(respuesta))
@@ -355,7 +367,7 @@ export async function iniciarSesion(email: string, password: string): Promise<Se
     method: 'POST',
     body: JSON.stringify({ email, password }),
   })
-  if (!datos.access_token) throw new ErrorApi(500, 'La API no devolvio un token de acceso.')
+  if (!datos.access_token) throw new ErrorApi(500, 'La API no devolvió un token de acceso.')
 
   escribirLocal(CLAVE_TOKEN, datos.access_token)
   if (datos.usuario) guardarPerfil(datos.usuario)
@@ -417,14 +429,12 @@ export function cargarCfdi(archivo: File): Promise<CfdiDetalleDTO> {
 /* --------------------------------------------------- panel de conciliacion */
 
 /**
- * Comision del reporte de venta = total del CFDI menos la diferencia.
- * El motor define la diferencia como `total_cfdi - comision_reportada`, asi que
- * el dato se reconstruye con aritmetica entera exacta, sin pedir otro campo.
- * Sin `reporte_id` no hubo contra que cruzar: no se inventa un cero.
+ * Comision de la linea del reporte contra la que se comparo, tal como la da la API (con su signo).
+ * Ya no se reconstruye desde el Total: con la base BASE (SubTotal − Descuento) el Total no es lo comparado.
+ * Sin linea no hubo contra que cruzar: no se inventa un cero.
  */
-export function reportadoCentavos(conciliacion: ConciliacionDTO | null, totalCfdi: number): number | null {
-  if (!conciliacion || conciliacion.reporte_id === null) return null
-  return totalCfdi - conciliacion.diferencia_centavos
+export function reportadoCentavos(conciliacion: ConciliacionDTO | null): number | null {
+  return conciliacion?.comision_centavos ?? null
 }
 
 function aExcepcion(cfdi: CfdiDTO): Excepcion | null {
@@ -434,7 +444,8 @@ function aExcepcion(cfdi: CfdiDTO): Excepcion | null {
     cfdi,
     resultado: cfdi.conciliacion.resultado,
     diferencia_centavos: cfdi.conciliacion.diferencia_centavos,
-    reportado_centavos: reportadoCentavos(cfdi.conciliacion, cfdi.total_centavos),
+    reportado_centavos: reportadoCentavos(cfdi.conciliacion),
+    comparado_centavos: cfdi.conciliacion.monto_comparado_centavos,
     motivo: cfdi.conciliacion.motivo,
   }
 }
@@ -480,7 +491,7 @@ function resumenDesde(cfdis: CfdiDTO[]): ResumenDTO {
     resumen.diferencia_total_centavos += conciliacion.diferencia_centavos
 
     // Solo suma lo que de verdad tiene contraparte en el reporte de venta.
-    const reportado = reportadoCentavos(conciliacion, cfdi.total_centavos)
+    const reportado = reportadoCentavos(conciliacion)
     if (reportado !== null) resumen.total_reportado_centavos += reportado
   }
   return resumen
@@ -517,8 +528,9 @@ export function resolverExcepcion(
   })
 }
 
-export function listarAuditoria(limite = 200): Promise<EventoDTO[]> {
-  return pedir<EventoDTO[]>(`/auditoria?limite=${limite}`)
+/** La API acepta `limit` de 1 a 100 (antes se mandaba `limite=200`, que la API ignoraba). */
+export function listarAuditoria(limite = 100): Promise<EventoDTO[]> {
+  return pedir<EventoDTO[]>(`/auditoria?limit=${Math.min(Math.max(limite, 1), 100)}`)
 }
 
 /* ---------------------------------------------------------------- export */
@@ -555,7 +567,7 @@ function csvDesde(cfdis: CfdiDTO[]): string {
         celda(conciliacion?.resultado ?? ''),
         // Los importes salen en CENTAVOS enteros: es lo que se audita.
         celda(cfdi.total_centavos),
-        celda(reportadoCentavos(conciliacion, cfdi.total_centavos) ?? ''),
+        celda(reportadoCentavos(conciliacion) ?? ''),
         celda(conciliacion?.diferencia_centavos ?? ''),
         celda(conciliacion?.motivo ?? ''),
       ].join(','),

@@ -9,20 +9,33 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import routers_auth, routers_cfdi, routers_operacion
-from app.core.config import get_settings
+from app.core.config import ORIGENES_CORS, exigir_configuracion, get_settings
 from app.core.db import engine
+from app.core.esquema import diferencias_de_esquema
 from app.domain.models import Base
 
 VERSION = "1.0.0"
 
-#: El portal de agencias corre en Vite durante el desarrollo.
-ORIGENES_PERMITIDOS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+#: El portal de agencias corre en Vite durante el desarrollo (ver app.core.config.ORIGENES_CORS).
+ORIGENES_PERMITIDOS = ORIGENES_CORS
+
+
+class EsquemaDesactualizado(RuntimeError):
+    """La base es de una versión anterior y le falta su migración: la API no arranca a medias."""
 
 
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI) -> AsyncIterator[None]:
-    """Prepara el esquema al arrancar."""
+    """Revisa la configuración de su ambiente, prepara el esquema y se niega a seguir si algo no cuadra."""
+    exigir_configuracion(get_settings())
     Base.metadata.create_all(engine)
+    with engine.connect() as conexion:
+        diferencias = diferencias_de_esquema(conexion)
+    if diferencias:
+        raise EsquemaDesactualizado(
+            "El esquema de la base no corresponde al código: " + "; ".join(diferencias)
+            + ". Aplica las migraciones de RUNBOOK.md («Cambiar de versión»)."
+        )
     yield
 
 

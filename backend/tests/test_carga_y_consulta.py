@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from app.domain.models import Cfdi, EventoAuditoria, ReporteVenta
 
-from apoyo import RFC_ALFA, cargar, total_de, xml_cfdi
+from apoyo import RFC_ALFA, cargar, conciliar_periodo_api, xml_cfdi
 
 
 def _filas(bd) -> int:
@@ -45,12 +45,14 @@ def test_un_cfdi_rechazado_se_archiva_con_su_desglose_y_su_bitacora(cliente, bd,
     assert respuesta.status_code == 422
     detalle = respuesta.json()["detail"]
     assert detalle["estado"] == "RECHAZADO"
-    assert sorted(r["regla"] for r in detalle["reglas_fallidas"]) == ["ESTRUCTURA_CFDI40", "MONEDA_MXN"]
+    # Un CFDI 3.3 tampoco trae el régimen ni el CP del receptor que exige la 4.0.
+    assert sorted(r["regla"] for r in detalle["reglas_fallidas"]) == ["ESTRUCTURA_CFDI40", "MONEDA_MXN",
+                                                                      "RECEPTOR_ESPERADO"]
     archivado = cliente.get(f"/api/cfdis/{detalle['cfdi_id']}", headers=escenario.como("alfa")).json()
     assert archivado["estado"] == "RECHAZADO" and archivado["conciliacion"] is None
-    assert len(archivado["validaciones"]) == 11
+    assert len(archivado["validaciones"]) == 13
     reprobadas = {v["regla"] for v in archivado["validaciones"] if not v["aprobada"]}
-    assert reprobadas == {"ESTRUCTURA_CFDI40", "MONEDA_MXN"}
+    assert reprobadas == {"ESTRUCTURA_CFDI40", "MONEDA_MXN", "RECEPTOR_ESPERADO"}
     bd.expire_all()
     evento = bd.scalars(select(EventoAuditoria).where(EventoAuditoria.accion == "CARGA_CFDI")).one()
     assert "rechazado" in evento.detalle and evento.actor == "alfa@prueba.dev"
@@ -81,12 +83,14 @@ def test_un_xml_en_latin1_se_acepta(cliente, escenario) -> None:
 
 
 def test_el_listado_filtra_por_estado_periodo_y_resultado(cliente, bd, escenario) -> None:
-    bd.add(ReporteVenta(periodo="2026-09-P1", rfc_agencia=RFC_ALFA, comision_centavos=total_de(1_000_000)))
+    bd.add(ReporteVenta(periodo="2026-09-P1", rfc_agencia=RFC_ALFA, comision_centavos=1_000_000))
     bd.commit()
     como = escenario.como("analista")
     match = cargar(cliente, como, xml_cfdi(subtotal_centavos=1_000_000)).json()
     sin_reporte = cargar(cliente, como, xml_cfdi(fecha="2026-09-20T10:00:00")).json()
     cargar(cliente, como, xml_cfdi(rfc_receptor="XEXX010101000"))           # rechazado
+    for periodo in ("2026-09-P1", "2026-09-P2"):
+        conciliar_periodo_api(cliente, como, periodo)
 
     def ids(consulta: str) -> tuple[list[int], str]:
         r = cliente.get(f"/api/cfdis?{consulta}", headers=como)
@@ -102,6 +106,6 @@ def test_el_listado_filtra_por_estado_periodo_y_resultado(cliente, bd, escenario
 def test_el_tablero_trae_todas_las_llaves_aunque_valgan_cero(cliente, escenario) -> None:
     resumen = cliente.get("/api/resumen?periodo=2026-09-P1", headers=escenario.como("analista")).json()
     assert resumen["por_estado"] == dict.fromkeys(
-        ["RECIBIDO", "VALIDADO", "RECHAZADO", "CONCILIADO", "EN_EXCEPCION"], 0)
+        ["RECIBIDO", "VALIDADO", "RECHAZADO", "CONCILIADO", "EN_EXCEPCION", "NO_CONCILIABLE", "CANCELADO"], 0)
     assert resumen["por_resultado"] == {"MATCH": 0, "PARCIAL": 0, "NO_MATCH": 0}
     assert resumen["total_facturado_centavos"] == 0 and resumen["periodo"] == "2026-09-P1"

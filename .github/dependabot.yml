@@ -9,11 +9,11 @@ updates:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
   - package-ecosystem: npm
-    directory: /frontend
+    directories: [/frontend, /e2e]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }   # no proponer versiones con menos de una semana publicadas
     groups:                       # menores y parches juntos: un PR por semana; las mayores van solas
-      npm-frontend-menores:
+      npm-frontend-e2e-menores:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
   - package-ecosystem: docker      # imágenes base de backend/Dockerfile y frontend/Dockerfile

@@ -12,10 +12,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 __all__ = [
+    "ConceptoXml",
+    "RetencionXml",
     "construir_cfdi_xml",
     "calcular_iva_centavos",
     "formatear_pesos",
@@ -30,6 +34,8 @@ NS_CFDI_40 = "http://www.sat.gob.mx/cfd/4"
 NS_CFDI_33 = "http://www.sat.gob.mx/cfd/3"
 NS_TFD = "http://www.sat.gob.mx/TimbreFiscalDigital"
 NS_XSI = "http://www.w3.org/2001/XMLSchema-instance"
+#: Complemento de impuestos locales (http://www.sat.gob.mx/sitio_internet/cfd/implocal/implocal.xsd).
+NS_IMPLOCAL = "http://www.sat.gob.mx/implocal"
 
 TASA_IVA = Decimal("0.160000")
 
@@ -43,6 +49,26 @@ _RFC_PAC_FICTICIO = "PAC010101AB9"
 
 _CENTAVO = Decimal("0.01")
 _ESCAPES_ATRIBUTO = {'"': "&quot;", "'": "&apos;", "\n": "&#10;", "\t": "&#9;"}
+
+
+@dataclass(frozen=True)
+class ConceptoXml:
+    """Un concepto tal como se escribe en el XML. Los importes van como TEXTO para poder escribir los
+    seis decimales que admite `t_Importe` en los conceptos (cfdv40.xsd)."""
+
+    importe: str
+    cantidad: str = "1"
+    valor_unitario: str | None = None      # None ⇒ igual al importe
+    descuento: str | None = None
+
+
+@dataclass(frozen=True)
+class RetencionXml:
+    """Retención de un impuesto federal: 001 = ISR, 002 = IVA (catálogo c_Impuesto)."""
+
+    impuesto: str
+    tasa: str            # TasaOCuota con seis decimales, p. ej. "0.100000"
+    importe_centavos: int
 
 
 # --------------------------------------------------------------------------------------
@@ -145,6 +171,12 @@ def construir_cfdi_xml(
     regimen_receptor: str = "601",
     metodo_pago: str = "PUE",
     forma_pago: str = "03",
+    tipo_comprobante: str = "I",
+    descuento_centavos: int | None = None,
+    conceptos: Sequence[ConceptoXml] | None = None,
+    retenciones: Sequence[RetencionXml] = (),
+    impuestos_locales: tuple[int, int] | None = None,
+    tipo_cambio: str | None = None,
 ) -> str:
     """Devuelve el XML de un CFDI de comisión, bien formado y con timbre fiscal.
 
@@ -154,12 +186,22 @@ def construir_cfdi_xml(
 
     `version` acepta "4.0" (namespace `cfd/4`, el caso normal) y "3.3" (namespace `cfd/3`,
     para probar que el validador rechaza versiones fuera de vigencia).
+
+    Variantes del CFDI 4.0 (todas opcionales; sin ellas el XML sale idéntico al de siempre):
+    `tipo_comprobante` (I, E, T, N, P), `descuento_centavos` (atributo Descuento), `conceptos`
+    (varios, con seis decimales), `retenciones` (TotalImpuestosRetenidos y su desglose),
+    `impuestos_locales` = (traslados, retenciones) en centavos (complemento implocal) y
+    `tipo_cambio` (requerido por el SAT cuando la moneda no es MXN ni XXX). Como los demás
+    importes, el Total se recibe tal cual: el generador no lo recalcula.
     """
-    for etiqueta, valor in (
+    importes = [
         ("subtotal_centavos", subtotal_centavos),
         ("impuestos_centavos", impuestos_centavos),
         ("total_centavos", total_centavos),
-    ):
+    ]
+    if descuento_centavos is not None:
+        importes.append(("descuento_centavos", descuento_centavos))
+    for etiqueta, valor in importes:
         if isinstance(valor, bool) or not isinstance(valor, int):
             raise TypeError(f"{etiqueta} debe ser un entero en centavos, nunca float.")
 
@@ -188,6 +230,7 @@ def construir_cfdi_xml(
     comprobante: dict[str, object | None] = {
         "xmlns:cfdi": ns_cfdi,
         "xmlns:tfd": NS_TFD,
+        "xmlns:implocal": NS_IMPLOCAL if impuestos_locales is not None else None,
         "xmlns:xsi": NS_XSI,
         "xsi:schemaLocation": f"{xsd} {NS_TFD} "
         "http://www.sat.gob.mx/sitio_internet/cfd/TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd",
@@ -201,9 +244,11 @@ def construir_cfdi_xml(
         "FormaPago": forma_pago,
         "MetodoPago": metodo_pago,
         "SubTotal": subtotal,
+        "Descuento": formatear_pesos(descuento_centavos) if descuento_centavos is not None else None,
         "Moneda": moneda,
+        "TipoCambio": tipo_cambio,
         "Total": total,
-        "TipoDeComprobante": "I",
+        "TipoDeComprobante": tipo_comprobante,
         # Exportacion sólo existe a partir de la 4.0.
         "Exportacion": "01" if es_40 else None,
         "LugarExpedicion": lugar_expedicion,
@@ -218,24 +263,32 @@ def construir_cfdi_xml(
         "UsoCFDI": uso_cfdi,
     }
 
-    concepto: dict[str, object | None] = {
-        "ClaveProdServ": "80141600",
-        "Cantidad": "1",
-        "ClaveUnidad": "E48",
-        "Unidad": "Servicio",
-        "Descripcion": descripcion,
-        "ValorUnitario": subtotal,
-        "Importe": subtotal,
-        "ObjetoImp": "02" if es_40 else None,
-    }
+    if conceptos is None:
+        descuento_concepto = formatear_pesos(descuento_centavos) if descuento_centavos is not None else None
+        conceptos = (ConceptoXml(importe=subtotal, descuento=descuento_concepto),)
 
+    def _concepto(c: ConceptoXml) -> dict[str, object | None]:
+        return {
+            "ClaveProdServ": "80141600",
+            "Cantidad": c.cantidad,
+            "ClaveUnidad": "E48",
+            "Unidad": "Servicio",
+            "Descripcion": descripcion,
+            "ValorUnitario": c.valor_unitario or c.importe,
+            "Importe": c.importe,
+            "Descuento": c.descuento,
+            "ObjetoImp": "02" if es_40 else None,
+        }
+
+    base_traslado = formatear_pesos(subtotal_centavos - (descuento_centavos or 0))
     traslado: dict[str, object | None] = {
-        "Base": subtotal,
+        "Base": base_traslado,
         "Impuesto": "002",
         "TipoFactor": "Tasa",
         "TasaOCuota": f"{TASA_IVA:f}",
         "Importe": impuestos,
     }
+    total_retenido = sum(r.importe_centavos for r in retenciones)
 
     timbre: dict[str, object | None] = {
         "xsi:schemaLocation": f"{NS_TFD} "
@@ -251,27 +304,74 @@ def construir_cfdi_xml(
 
     emisor = {"Rfc": rfc_emisor, "Nombre": nombre_emisor, "RegimenFiscal": regimen_emisor}
 
+    # Con un solo concepto (el caso normal) el desglose de impuestos va en él; con varios, el
+    # desglose por concepto se omite: aquí sólo importan los totales del comprobante.
+    impuestos_concepto = ""
+    if len(conceptos) == 1:
+        retenciones_concepto = "".join(
+            f'          <cfdi:Retencion Base="{base_traslado}" Impuesto="{r.impuesto}" TipoFactor="Tasa" '
+            f'TasaOCuota="{r.tasa}" Importe="{formatear_pesos(r.importe_centavos)}"/>\n'
+            for r in retenciones
+        )
+        impuestos_concepto = (
+            "      <cfdi:Impuestos>\n"
+            "        <cfdi:Traslados>\n"
+            f"          <cfdi:Traslado {_atributos(traslado)}/>\n"
+            "        </cfdi:Traslados>\n"
+            + (f"        <cfdi:Retenciones>\n{retenciones_concepto}        </cfdi:Retenciones>\n"
+               if retenciones else "")
+            + "      </cfdi:Impuestos>\n"
+        )
+    nodos_conceptos = "".join(
+        f"    <cfdi:Concepto {_atributos(_concepto(c))}>\n{impuestos_concepto}    </cfdi:Concepto>\n"
+        if impuestos_concepto else f"    <cfdi:Concepto {_atributos(_concepto(c))}/>\n"
+        for c in conceptos
+    )
+
+    atributos_impuestos = (
+        f'TotalImpuestosRetenidos="{formatear_pesos(total_retenido)}" ' if retenciones else ""
+    ) + f'TotalImpuestosTrasladados="{impuestos}"'
+    retenciones_comprobante = (
+        "    <cfdi:Retenciones>\n"
+        + "".join(f'      <cfdi:Retencion Impuesto="{r.impuesto}" '
+                  f'Importe="{formatear_pesos(r.importe_centavos)}"/>\n' for r in retenciones)
+        + "    </cfdi:Retenciones>\n"
+        if retenciones else ""
+    )
+
+    complemento_local = ""
+    if impuestos_locales is not None:
+        traslados_locales, retenciones_locales = impuestos_locales
+        complemento_local = (
+            f'    <implocal:ImpuestosLocales version="1.0" '
+            f'TotaldeRetenciones="{formatear_pesos(retenciones_locales)}" '
+            f'TotaldeTraslados="{formatear_pesos(traslados_locales)}">\n'
+            + (f'      <implocal:RetencionesLocales ImpLocRetenido="RETENCION LOCAL DE PRUEBA" '
+               f'TasadeRetencion="1.00" Importe="{formatear_pesos(retenciones_locales)}"/>\n'
+               if retenciones_locales else "")
+            + (f'      <implocal:TrasladosLocales ImpLocTrasladado="TRASLADO LOCAL DE PRUEBA" '
+               f'TasadeTraslado="2.00" Importe="{formatear_pesos(traslados_locales)}"/>\n'
+               if traslados_locales else "")
+            + "    </implocal:ImpuestosLocales>\n"
+        )
+
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f"<cfdi:Comprobante {_atributos(comprobante)}>\n"
         f"  <cfdi:Emisor {_atributos(emisor)}/>\n"
         f"  <cfdi:Receptor {_atributos(receptor)}/>\n"
         "  <cfdi:Conceptos>\n"
-        f"    <cfdi:Concepto {_atributos(concepto)}>\n"
-        "      <cfdi:Impuestos>\n"
-        "        <cfdi:Traslados>\n"
-        f"          <cfdi:Traslado {_atributos(traslado)}/>\n"
-        "        </cfdi:Traslados>\n"
-        "      </cfdi:Impuestos>\n"
-        "    </cfdi:Concepto>\n"
+        f"{nodos_conceptos}"
         "  </cfdi:Conceptos>\n"
-        f'  <cfdi:Impuestos TotalImpuestosTrasladados="{impuestos}">\n'
+        f"  <cfdi:Impuestos {atributos_impuestos}>\n"
+        f"{retenciones_comprobante}"
         "    <cfdi:Traslados>\n"
         f"      <cfdi:Traslado {_atributos(traslado)}/>\n"
         "    </cfdi:Traslados>\n"
         "  </cfdi:Impuestos>\n"
         "  <cfdi:Complemento>\n"
         f"    <tfd:TimbreFiscalDigital {_atributos(timbre)}/>\n"
+        f"{complemento_local}"
         "  </cfdi:Complemento>\n"
         "</cfdi:Comprobante>\n"
     )

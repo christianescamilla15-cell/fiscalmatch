@@ -5,9 +5,12 @@
 * La comparación es por MULTICONJUNTO (`Counter`), nunca posicional: el orden de las filas no
   importa y una fila repetida cuenta dos veces. Lo que no empata se agrupa por la llave (UUID)
   para decir QUÉ campo difiere, qué fila falta y cuál sobra.
-* Las cifras control (conteo, sumas en `Decimal`, conteos por estado/resultado y hash del lote)
-  se calculan aquí por separado del generador del golden: si ambos coinciden, el oráculo y la
-  forma de medir están de acuerdo.
+* Las cifras control (conteo, sumas en `Decimal`, conteos por estado/resultado/regla y hash del
+  lote) se calculan aquí por separado del generador del golden: si ambos coinciden, el oráculo y
+  la forma de medir están de acuerdo.
+* La coincidencia se mide POR REGLA, no sólo en total: para cada regla fiscal (¿aprobó?) y para
+  cada regla que decide un CFDI (¿misma decisión?), «coincide en N de M». Un total que cuadra puede
+  esconder dos errores que se cancelan; una regla con N < M dice dónde buscar.
 """
 from __future__ import annotations
 
@@ -18,7 +21,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-COLUMNAS: tuple[str, ...] = ("uuid", "rfc_emisor", "periodo", "total", "resultado", "diferencia", "estado")
+COLUMNAS: tuple[str, ...] = ("uuid", "rfc_emisor", "periodo", "total", "resultado", "diferencia", "estado",
+                             "regla")
 Fila = tuple[str, ...]
 
 
@@ -36,6 +40,7 @@ def normalizar(crudo: dict[str, str]) -> Fila:
         crudo["resultado"].strip(),
         _importe(crudo["diferencia"]),
         crudo["estado"].strip(),
+        crudo["regla"].strip(),
     )
 
 
@@ -57,12 +62,14 @@ def cifras_control(filas: list[Fila]) -> dict:
     diferencia = sum((Decimal(f[5]) for f in filas if f[5]), Decimal(0))
     por_estado = Counter(f[6] for f in filas)
     por_resultado = Counter(f[4] or "(sin conciliar)" for f in filas)
+    por_regla = Counter(f[7] for f in filas)
     return {
         "conteo": len(filas),
         "suma_total": f"{total:.2f}",
         "suma_diferencia": f"{diferencia:.2f}",
         "por_estado": dict(sorted(por_estado.items())),
         "por_resultado": dict(sorted(por_resultado.items())),
+        "por_regla": dict(sorted(por_regla.items())),
         "hash_lote": hashlib.sha256("\n".join(sorted(huella(f) for f in filas)).encode()).hexdigest(),
     }
 
@@ -100,3 +107,50 @@ def comparar(esperadas: list[Fila], obtenidas: list[Fila]) -> Diferencias:
         diferencias.faltantes += [llave] * max(0, len(esperadas_k) - len(obtenidas_k))
         diferencias.sobrantes += [llave] * max(0, len(obtenidas_k) - len(esperadas_k))
     return diferencias
+
+
+# --------------------------------------------------------------------------- #
+# Coincidencia POR REGLA
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class Coincidencia:
+    regla: str
+    coinciden: int
+    total: int
+    #: llaves (UUID) donde el sistema no dijo lo mismo que el oráculo
+    distintas: tuple[str, ...] = ()
+
+    def __str__(self) -> str:
+        extra = f" · distintas: {', '.join(self.distintas)}" if self.distintas else ""
+        return f"{self.regla}: coincide en {self.coinciden} de {self.total}{extra}"
+
+
+def coincidencia_por_regla_fiscal(
+    esperado: dict[tuple[str, str], bool], obtenido: dict[tuple[str, str], bool]
+) -> dict[str, Coincidencia]:
+    """{regla: Coincidencia} sobre (uuid, regla) → ¿aprobó? Lo que falta de un lado cuenta como distinto."""
+    resultado = {}
+    for regla in sorted({r for _, r in esperado} | {r for _, r in obtenido}):
+        llaves = sorted({u for u, r in esperado if r == regla} | {u for u, r in obtenido if r == regla})
+        distintas = tuple(u for u in llaves if esperado.get((u, regla)) != obtenido.get((u, regla)))
+        resultado[regla] = Coincidencia(regla, len(llaves) - len(distintas), len(llaves), distintas)
+    return resultado
+
+
+def coincidencia_por_decision(esperadas: list[Fila], obtenidas: list[Fila]) -> dict[str, Coincidencia]:
+    """Agrupa por la regla que, según el ORÁCULO, decide cada CFDI; coincide si la fila es idéntica."""
+    por_uuid = {f[0]: f for f in obtenidas}
+    grupos: dict[str, list[Fila]] = {}
+    for fila in esperadas:
+        grupos.setdefault(fila[7] or "(sin regla)", []).append(fila)
+    resultado = {}
+    for regla, filas in sorted(grupos.items()):
+        distintas = tuple(f[0] for f in filas if por_uuid.get(f[0]) != f)
+        resultado[regla] = Coincidencia(regla, len(filas) - len(distintas), len(filas), distintas)
+    return resultado
+
+
+def tabla(coincidencias: dict[str, Coincidencia]) -> str:
+    return "\n".join(str(c) for c in coincidencias.values())
