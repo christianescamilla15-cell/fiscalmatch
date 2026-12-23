@@ -75,20 +75,20 @@ const TONO_RESULTADO: Record<ResultadoMatch, Tono> = {
   NO_MATCH: 'error',
 }
 
-/** `EN_EXCEPCION` -> `EN EXCEPCION`: los enums se leen mejor sin guion bajo. */
+/** `EN_EXCEPCION` -> `EN EXCEPCIÓN`: los enums se leen mejor sin guion bajo y con su acento. */
 function etiqueta(valor: string): string {
-  return valor.replace(/_/g, ' ')
+  return valor.replace(/_/g, ' ').replace('EXCEPCION', 'EXCEPCIÓN').replace('AUTOMATICO', 'AUTOMÁTICO')
 }
 
 function mensajeDe(error: unknown): string {
   if (error instanceof ErrorApi) {
     if (error.estado === 404 || error.estado === 405) {
-      return `${error.message} (el endpoint todavia no esta publicado en la API)`
+      return `${error.message} (esa función todavía no está publicada en la API)`
     }
     return error.message
   }
   if (error instanceof Error) return error.message
-  return 'Ocurrio un error inesperado.'
+  return 'Ocurrió un error inesperado.'
 }
 
 /* ------------------------------------------------------- piezas comunes */
@@ -194,7 +194,7 @@ export function BarraSuperior({ sesion, alSalir }: { sesion: Sesion; alSalir: ()
           ⛭
         </span>
         <span className="marca__nombre">
-          Fiscal<strong>Match</strong>
+          <strong>Tally</strong>
         </span>
       </div>
       <div className="barra__sesion">
@@ -242,11 +242,11 @@ export function Login({ alEntrar }: { alEntrar: (sesion: Sesion) => void }) {
             ⛭
           </span>
           <span className="marca__nombre">
-            Fiscal<strong>Match</strong>
+            <strong>Tally</strong>
           </span>
         </div>
         <p className="acceso__lema">
-          Conciliacion de CFDIs de comisiones contra los reportes de venta del periodo.
+          Conciliación de CFDIs de comisiones contra los reportes de venta del periodo.
         </p>
 
         <form className="formulario" onSubmit={enviar}>
@@ -265,7 +265,7 @@ export function Login({ alEntrar }: { alEntrar: (sesion: Sesion) => void }) {
           </label>
 
           <label className="campo">
-            <span className="campo__etiqueta">Contrasena</span>
+            <span className="campo__etiqueta">Contraseña</span>
             <input
               className="campo__control"
               type="password"
@@ -285,7 +285,7 @@ export function Login({ alEntrar }: { alEntrar: (sesion: Sesion) => void }) {
         </form>
 
         <div className="pistas">
-          <span className="pistas__titulo">Credenciales de demostracion</span>
+          <span className="pistas__titulo">Credenciales de demostración</span>
           <div className="pistas__lista">
             {CREDENCIALES_DEMO.map((pista) => (
               <button
@@ -351,7 +351,7 @@ function ZonaCarga({
         ⇪
       </span>
       <p className="zona__texto">
-        Arrastra aqui tus CFDIs en XML <span className="zona__o">o</span>
+        Arrastra aquí tus CFDIs en XML <span className="zona__o">o</span>
       </p>
       <button
         type="button"
@@ -383,7 +383,7 @@ function ZonaCarga({
 
 function ReglasValidacion({ validaciones }: { validaciones: CfdiDetalleDTO['validaciones'] }) {
   if (validaciones.length === 0) {
-    return <Vacio texto="Este CFDI aun no tiene reglas evaluadas." />
+    return <Vacio texto="Este CFDI aún no tiene reglas evaluadas." />
   }
   return (
     <ul className="reglas">
@@ -442,7 +442,7 @@ function DetalleCfdi({
           <dd>{detalle.periodo}</dd>
         </div>
         <div className="datos__par">
-          <dt>Emision</dt>
+          <dt>Emisión</dt>
           <dd>{formatearFecha(detalle.fecha_emision)}</dd>
         </div>
         <div className="datos__par">
@@ -461,10 +461,10 @@ function DetalleCfdi({
         </div>
       </dl>
 
-      <h3 className="subtitulo">Reglas de validacion fiscal</h3>
+      <h3 className="subtitulo">Reglas de validación fiscal</h3>
       <ReglasValidacion validaciones={detalle.validaciones} />
 
-      <h3 className="subtitulo">Conciliacion</h3>
+      <h3 className="subtitulo">Conciliación</h3>
       {detalle.motivo_estado ? <Aviso tono="info">{detalle.motivo_estado}</Aviso> : null}
       {conciliacion ? (
         <div className={`veredicto veredicto--${TONO_RESULTADO[conciliacion.resultado]}`}>
@@ -499,7 +499,7 @@ function DetalleCfdi({
           ) : null}
         </div>
       ) : (
-        <Vacio texto="El CFDI todavia no llego al motor de conciliacion (la corrida de su periodo)." />
+        <Vacio texto="El CFDI todavía no llegó al motor de conciliación (la corrida de su periodo)." />
       )}
     </div>
   )
@@ -567,7 +567,7 @@ export function VistaAgencia({ sesion }: { sesion: Sesion }) {
       acumulados.push({
         archivo: `${descartados} archivo(s)`,
         ok: false,
-        mensaje: 'No es XML: se omitio sin procesar.',
+        mensaje: 'No es XML: se omitió sin procesar.',
       })
     }
     if (xml.length === 0) {
@@ -610,7 +610,7 @@ export function VistaAgencia({ sesion }: { sesion: Sesion }) {
     <>
       <div className="encabezado">
         <div>
-          <h1 className="encabezado__titulo">Mis CFDIs de comision</h1>
+          <h1 className="encabezado__titulo">Mis CFDIs de comisión</h1>
           <p className="encabezado__sub">
             {sesion.agencia ?? 'Agencia'}
             {sesion.rfc_agencia ? ` · ${sesion.rfc_agencia}` : ''} · {totales.cantidad}{' '}
@@ -656,7 +656,7 @@ export function VistaAgencia({ sesion }: { sesion: Sesion }) {
           {cargandoLista ? <Cargando /> : null}
           {errorLista ? <Aviso tono="error">{errorLista}</Aviso> : null}
           {!cargandoLista && !errorLista && cfdis.length === 0 ? (
-            <Vacio texto="Todavia no has cargado ningun CFDI." />
+            <Vacio texto="Todavía no has cargado ningún CFDI." />
           ) : null}
           {cfdis.length > 0 ? (
             <div className="tabla-envoltura">
@@ -763,7 +763,7 @@ function ModalResolver({
   const notaValida = nota.trim().length >= 5
 
   return (
-    <Modal titulo="Resolver excepcion" alCerrar={alCerrar}>
+    <Modal titulo="Resolver excepción" alCerrar={alCerrar}>
       <div className="modal__cuerpo">
         <dl className="datos datos--compacto">
           <div className="datos__par">
@@ -795,18 +795,18 @@ function ModalResolver({
         <p className="modal__motivo">{excepcion.motivo || 'Sin motivo registrado.'}</p>
 
         <label className="campo">
-          <span className="campo__etiqueta">Nota de resolucion (queda en la bitacora)</span>
+          <span className="campo__etiqueta">Nota de resolución (queda en la bitácora)</span>
           <textarea
             className="campo__control campo__control--area"
             rows={4}
             value={nota}
             onChange={(evento) => setNota(evento.target.value)}
-            placeholder="Explica el criterio: por que se da por conciliado, o por que se mantiene la excepcion."
+            placeholder="Explica el criterio: por qué se da por conciliado, o por qué se mantiene la excepción."
           />
         </label>
 
         {!notaValida ? (
-          <p className="pie-campo">La nota es obligatoria: minimo 5 caracteres.</p>
+          <p className="pie-campo">La nota es obligatoria: mínimo 5 caracteres.</p>
         ) : null}
         {error ? <Aviso tono="error">{error}</Aviso> : null}
       </div>
@@ -825,9 +825,9 @@ function ModalResolver({
           className="boton boton--peligro"
           disabled={!notaValida || trabajando}
           onClick={() => alResolver(false, nota.trim())}
-          title="Se respeta el veredicto del motor: el CFDI sigue en excepcion con tu nota."
+          title="Se respeta el veredicto del motor: el CFDI sigue en excepción con tu nota."
         >
-          Mantener en excepcion
+          Mantener en excepción
         </button>
         <button
           type="button"
@@ -866,8 +866,8 @@ function Bitacora() {
 
   return (
     <Panel
-      titulo="Bitacora de auditoria"
-      descripcion="Quien hizo que, cuando y sobre que entidad. Solo lectura."
+      titulo="Bitácora de auditoría"
+      descripcion="Quién hizo qué, cuándo y sobre qué entidad. Sólo lectura."
       acciones={
         <button
           type="button"
@@ -882,7 +882,7 @@ function Bitacora() {
       {cargando ? <Cargando /> : null}
       {error ? <Aviso tono="error">{error}</Aviso> : null}
       {!cargando && !error && eventos.length === 0 ? (
-        <Vacio texto="La bitacora esta vacia." />
+        <Vacio texto="La bitácora está vacía." />
       ) : null}
       {eventos.length > 0 ? (
         <div className="tabla-envoltura">
@@ -891,7 +891,7 @@ function Bitacora() {
               <tr>
                 <th>Momento</th>
                 <th>Actor</th>
-                <th>Accion</th>
+                <th>Acción</th>
                 <th>Entidad</th>
                 <th>Detalle</th>
               </tr>
@@ -963,7 +963,7 @@ export function VistaAnalista({ sesion }: { sesion: Sesion }) {
       await resolverExcepcion(enResolucion.conciliacion_id, aceptar, nota)
       setMensaje(
         `Excepcion ${uuidCorto(enResolucion.cfdi.uuid)} ${
-          aceptar ? 'aceptada como conciliada' : 'mantenida en excepcion'
+          aceptar ? 'aceptada como conciliada' : 'mantenida en excepción'
         } por ${sesion.nombre || sesion.email}.`,
       )
       setEnResolucion(null)
@@ -996,7 +996,7 @@ export function VistaAnalista({ sesion }: { sesion: Sesion }) {
     <>
       <div className="encabezado">
         <div>
-          <h1 className="encabezado__titulo">Panel de conciliacion</h1>
+          <h1 className="encabezado__titulo">Panel de conciliación</h1>
           <p className="encabezado__sub">
             Cola de excepciones y trazabilidad de todo lo que se resuelve a mano.
           </p>
@@ -1024,7 +1024,7 @@ export function VistaAnalista({ sesion }: { sesion: Sesion }) {
           pie={total > 0 ? `${Math.round((conciliados / total) * 100)}% del total` : undefined}
         />
         <Tarjeta
-          titulo="En excepcion"
+          titulo="En excepción"
           valor={resumen ? String(enExcepcion) : '—'}
           tono="aviso"
           pie="requieren dictamen"
@@ -1055,7 +1055,7 @@ export function VistaAnalista({ sesion }: { sesion: Sesion }) {
           className={`pestana${pestana === 'bitacora' ? ' pestana--activa' : ''}`}
           onClick={() => setPestana('bitacora')}
         >
-          Bitacora
+          Bitácora
         </button>
       </nav>
 

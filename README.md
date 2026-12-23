@@ -1,19 +1,60 @@
-# FiscalMatch
+# Tally · `fiscalmatch`
 
 [![ci](https://github.com/christianescamilla15-cell/fiscalmatch/actions/workflows/ci.yml/badge.svg)](https://github.com/christianescamilla15-cell/fiscalmatch/actions/workflows/ci.yml)
 [![seguridad](https://github.com/christianescamilla15-cell/fiscalmatch/actions/workflows/seguridad.yml/badge.svg)](https://github.com/christianescamilla15-cell/fiscalmatch/actions/workflows/seguridad.yml)
 
-Plataforma de **conciliación de CFDIs de comisiones** contra reportes de venta.
+**Español** · [English](README.en.md)
 
-Las agencias cargan sus CFDIs por el portal (rol limitado, sólo ven lo suyo), el sistema los
-valida fiscalmente y los concilia automáticamente contra los reportes de venta del periodo.
-Lo que no cuadra cae en una cola de excepciones que un analista resuelve, con trazabilidad
-completa de auditoría.
+**Concilia facturas sin adivinar: lo que no cuadra le llega a una persona, con el motivo.**
 
-**Proyecto original**, construido de cero. No contiene código, datos ni referencias de ningún
-cliente: los CFDIs de ejemplo son generados y los RFC son de prueba.
+Cada quincena, las agencias facturan la comisión de lo que vendieron. Tally revisa que cada factura (CFDI 4.0) esté bien
+hecha y la compara con el reporte de ventas. Cuando dos facturas compiten por la misma venta, no toma la primera: la
+decisión queda en manos de un analista, y el sistema guarda quién la tomó.
 
-## Flujo E2E
+**[Pruébalo en tu navegador](https://ch-demo-fiscalmatch.vercel.app)**, con datos inventados. La demo todavía abre con el
+nombre anterior, FiscalMatch.
+
+[![El panel del analista: 24 facturas, 14 conciliadas y 7 en revisión con su motivo](docs/capturas/tablero.png)](https://ch-demo-fiscalmatch.vercel.app)
+
+## Qué decide solo y qué no
+
+| Lo que llega | Lo que hace |
+|---|---|
+| La factura coincide con su venta, o difiere a lo más $1 o 0.5 % | La concilia |
+| Difiere más | A revisión, con la diferencia al centavo |
+| Dos facturas iguales para una venta, o dos ventas iguales para una factura | A revisión: el analista elige |
+| No hay venta reportada en esa quincena | A revisión |
+| El IVA no corresponde al importe | A revisión, aunque el importe cuadre |
+| Es para otro receptor, no suma o no es CFDI 4.0 | La rechaza y dice qué regla falló |
+| La cancelaron ante el SAT después de conciliarla | La venta vuelve a quedar pendiente |
+| Una agencia pide la factura de otra | No la entrega |
+
+## Cómo está probado
+
+| | |
+|---|---|
+| Reglas | [143 reglas de negocio](docs/reglas.md), cada una con su prueba. Otra prueba revisa que no falte ninguna |
+| Lote de comparación | 33 facturas sintéticas con su resultado declarado a mano, factura por factura y regla por regla. Coinciden las 33. Si se altera el lote, la prueba lo detecta |
+| Orden de llegada | Las 120 formas de ordenar cinco facturas dan el mismo reparto |
+| Cifras de control | Nueve cuadres en cada corrida. Para cada uno hay un caso hecho para romperlo |
+| Al mismo tiempo | Una cancelación a media corrida, dos corridas a la vez y dos cargas del mismo reporte, contra PostgreSQL real |
+| Portal | 15 recorridos en un navegador, como agencia y como analista |
+
+```bash
+make up && make seed    # portal en http://localhost:5173 · contraseña de los usuarios de la demo: demo1234
+```
+
+## Lo que no es
+
+- **No consulta al SAT.** Del certificado sólo revisa la forma, y una cancelación la registra una persona.
+- **No está en la nube.** El sistema completo se levanta en tu equipo con Docker; la demo publicada es sólo el portal.
+- **Una factura por venta.** Si una venta se factura en partes, decide el analista.
+- **Una sola tasa de IVA.** Una factura con otra tasa legítima, como la fronteriza, también pasa a revisión.
+- **Los datos son inventados**: los RFC son de prueba, y los sellos y folios fiscales, sintéticos.
+
+Lo que sigue es el detalle para quien quiera leer el código.
+
+## Cómo fluye
 
 ```
 Agencia ──carga XML──▶ Validación fiscal ──▶ Motor de conciliación ──▶ Resultados
@@ -21,8 +62,9 @@ Agencia ──carga XML──▶ Validación fiscal ──▶ Motor de conciliac
                        RFC · UUID · totales   MATCH / PARCIAL / NO MATCH   export + audit trail
 ```
 
-## Stack
 Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL · React 19 + Vite · TypeScript · Docker Compose · Playwright
+
+El paquete, la API y la base conservan el nombre técnico `fiscalmatch`.
 
 ## Arquitectura
 
@@ -41,8 +83,7 @@ make seed    # datos de demostración; la contraseña de todos los usuarios demo
 make humo    # prueba de humo: debe terminar en «todo responde»
 ```
 
-No hay despliegue en la nube: el arranque, la migración manual de esquema y la reversa están en
-[`RUNBOOK.md`](RUNBOOK.md).
+El arranque, la migración manual de esquema y la reversa están en [`RUNBOOK.md`](RUNBOOK.md).
 
 ## Pruebas
 
@@ -55,18 +96,15 @@ cd ../frontend && npm ci && npm run build   # portal: tipos estrictos y build
 cd .. && make up && make seed && make e2e   # E2E del portal por rol con Playwright (Node 20+)
 ```
 
-La compuerta es **una prueba por regla de negocio**: [`docs/reglas.md`](docs/reglas.md) (143 reglas, incluidas
-las transiciones inválidas de la máquina de estados, el acceso por rol, las variantes del CFDI 4.0 del SAT, los
-invariantes entre corridas (orden, empates, cancelaciones, restauración) y las cifras de control por corrida). La paridad se mide contra un lote golden con
-oráculo independiente POR REGLA, cifras control y controles negativos (`backend/tests/golden/`); la integración
-corre contra PostgreSQL real (concurrencia con candados y migraciones desde el primer esquema), y la E2E recorre
-el portal como agencia y como analista desde una matriz rol × pantalla × función (`e2e/`).
+El resultado esperado del lote sale de un guion declarado a mano y de una segunda lectura de las reglas escrita aparte, que
+no usa el código del sistema (`backend/tests/golden/`). Los recorridos del portal salen de una matriz rol × pantalla ×
+función (`e2e/`).
 
 ## Seguridad
 
 Política y canal privado de reporte en [`SECURITY.md`](SECURITY.md). Cada cambio pasa por CodeQL, Semgrep,
 Trivy (dependencias e imágenes), gitleaks, SBOM y la revisión de confidencialidad (`seguridad.yml`).
 
-## Licencia
+## Origen y licencia
 
-[MIT](LICENSE).
+Proyecto original, construido de cero: no contiene código, datos ni referencias de ningún cliente. Licencia [MIT](LICENSE).

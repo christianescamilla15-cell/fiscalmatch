@@ -334,13 +334,13 @@ async function pedirCrudo(ruta: string, opciones: RequestInit = {}): Promise<Res
   try {
     respuesta = await fetch(`${BASE_API}${ruta}`, { ...opciones, headers: cabeceras })
   } catch {
-    throw new ErrorApi(0, 'No se pudo contactar la API. Revisa que el servicio este arriba.')
+    throw new ErrorApi(0, 'No se pudo contactar la API. Revisa que el servicio esté arriba.')
   }
 
   if (respuesta.status === 401) {
     limpiarSesion()
     window.dispatchEvent(new CustomEvent(EVENTO_SESION_EXPIRADA))
-    throw new ErrorApi(401, 'La sesion expiro o las credenciales no son validas.')
+    throw new ErrorApi(401, 'La sesión expiró o las credenciales no son válidas.')
   }
   if (!respuesta.ok) {
     throw new ErrorApi(respuesta.status, await mensajeDeError(respuesta))
@@ -367,7 +367,7 @@ export async function iniciarSesion(email: string, password: string): Promise<Se
     method: 'POST',
     body: JSON.stringify({ email, password }),
   })
-  if (!datos.access_token) throw new ErrorApi(500, 'La API no devolvio un token de acceso.')
+  if (!datos.access_token) throw new ErrorApi(500, 'La API no devolvió un token de acceso.')
 
   escribirLocal(CLAVE_TOKEN, datos.access_token)
   if (datos.usuario) guardarPerfil(datos.usuario)

@@ -310,16 +310,16 @@ Escenarios (los corre Playwright; el job `e2e` del CI: lectura y después E01 co
 | `L03` | lectura | AGENCIA | Mis CFDIs | entrar como agencia → abrir el dictamen de cada comprobante | frontera por agencia (docs/reglas.md S2): sólo ve los de su RFC |
 | `L04` | lectura | AGENCIA | Dictamen del comprobante | entrar como agencia → abrir el folio B-1005 | seed: R-RECHAZO-01, Total con $150.00 de más |
 | `L05` | lectura | AGENCIA | Dictamen del comprobante | entrar como agencia → abrir el folio A-1003 | seed: P-PARCIAL-04, base del CFDI contra su línea (base contra base), desviación −$273.50 |
-| `L06` | lectura | AGENCIA | Panel de conciliacion | entrar como agencia → buscar el panel, la exportación y la bitácora | docs/reglas.md S5: la agencia no entra a la operación |
+| `L06` | lectura | AGENCIA | Panel de conciliación | entrar como agencia → buscar el panel, la exportación y la bitácora | docs/reglas.md S5: la agencia no entra a la operación |
 | `L07` | lectura | ANALISTA | Acceso | abrir el portal → clic en la pista «Analista» → Entrar | seed: usuario analista1 |
-| `L08` | lectura | ANALISTA | Panel de conciliacion | entrar como analista → leer las cuatro tarjetas | seed: 13 MATCH del motor + P-PARCIAL-05 aceptada a mano; 4 PARCIAL y 3 NO_MATCH en la cola |
+| `L08` | lectura | ANALISTA | Panel de conciliación | entrar como analista → leer las cuatro tarjetas | seed: 13 MATCH del motor + P-PARCIAL-05 aceptada a mano; 4 PARCIAL y 3 NO_MATCH en la cola |
 | `L09` | lectura | ANALISTA | Cola de excepciones | entrar como analista → leer la cola | seed: P-PARCIAL-01..04 y N-NOMATCH-01..03 |
 | `L10` | lectura | ANALISTA | Cola de excepciones | entrar como analista → buscar la excepción de ATP081124RB7 en 2026-06-P2 | seed: P-PARCIAL-01, base del CFDI contra su línea (base contra base), desviación +$125.00 |
-| `L11` | lectura | ANALISTA | Resolver excepcion | entrar como analista → Resolver en la primera fila → Aceptar deshabilitado sin nota → Cancelar | la nota es obligatoria (mínimo 5 caracteres) y cancelar no escribe |
-| `L12` | lectura | ANALISTA | Panel de conciliacion | entrar como analista → ↓ Exportar CSV | seed: 24 CFDIs; total facturado $185,380.19 |
-| `L13` | lectura | ANALISTA | Bitacora | entrar como analista → pestaña Bitacora | seed: bitácora de ejemplo + el inicio de sesión del propio escenario |
+| `L11` | lectura | ANALISTA | Resolver excepción | entrar como analista → Resolver en la primera fila → Aceptar deshabilitado sin nota → Cancelar | la nota es obligatoria (mínimo 5 caracteres) y cancelar no escribe |
+| `L12` | lectura | ANALISTA | Panel de conciliación | entrar como analista → ↓ Exportar CSV | seed: 24 CFDIs; total facturado $185,380.19 |
+| `L13` | lectura | ANALISTA | Bitácora | entrar como analista → pestaña Bitácora | seed: bitácora de ejemplo + el inicio de sesión del propio escenario |
 | `L14` | lectura | ANALISTA | Acceso | entrar como analista → Salir → recargar | cerrar sesión borra el token: recargar no regresa al panel |
-| `E01` | escritura | ANALISTA | Resolver excepcion | entrar como analista → Resolver la excepción de ATP081124RB7 en 2026-06-P2 → escribir la nota → Aceptar | seed: P-PARCIAL-01 pasa a CONCILIADO por criterio humano |
+| `E01` | escritura | ANALISTA | Resolver excepción | entrar como analista → Resolver la excepción de ATP081124RB7 en 2026-06-P2 → escribir la nota → Aceptar | seed: P-PARCIAL-01 pasa a CONCILIADO por criterio humano |
 
 ## Lo que NO cubre esta tabla (y por qué)
 

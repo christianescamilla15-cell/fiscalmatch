@@ -61,7 +61,7 @@ export default function App() {
         {resuelveExcepciones ? <VistaAnalista sesion={sesion} /> : <VistaAgencia sesion={sesion} />}
       </main>
       <footer className="pie">
-        FiscalMatch · conciliacion de CFDIs de comisiones · los importes se operan en centavos
+        Tally · conciliación de CFDIs de comisiones · los importes se operan en centavos
         enteros
       </footer>
     </div>

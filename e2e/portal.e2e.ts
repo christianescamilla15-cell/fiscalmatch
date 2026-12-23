@@ -50,7 +50,7 @@ async function paso(page: Page, info: TestInfo, id: string, nombre: string, acci
 async function entrarEscribiendo(page: Page, rol: Rol) {
   await page.goto('/')
   await page.getByLabel('Correo').fill(MATRIZ.roles[rol].usuario)
-  await page.getByLabel('Contrasena').fill(PASSWORD)
+  await page.getByLabel('Contraseña').fill(PASSWORD)
   await entrar(page)
 }
 
@@ -157,7 +157,7 @@ const ESCENARIOS: Record<string, Implementacion> = {
       const regla = dictamen.getByRole('listitem').filter({ hasText: e.esperado.regla_reprobada })
       await expect(regla).toContainText('✕')
       await expect(dictamen.getByRole('listitem').filter({ hasText: '✕' })).toHaveCount(1)
-      await expect(dictamen.getByText('El CFDI todavia no llego al motor de conciliacion')).toBeVisible()
+      await expect(dictamen.getByText('El CFDI todavía no llegó al motor de conciliación')).toBeVisible()
       await expect(panel(page, 'Comprobantes cargados').getByRole('row').filter({ hasText: e.esperado.folio }))
         .toContainText(e.esperado.estado)
     })
@@ -178,7 +178,7 @@ const ESCENARIOS: Record<string, Implementacion> = {
   L06: async (page, info, e) => {
     await entrarEscribiendo(page, 'AGENCIA')
     await paso(page, info, e.id, 'sin panel, exportación ni bitácora', async () => {
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mis CFDIs de comision')
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mis CFDIs de comisión')
       await expect(page.getByRole('heading', { name: e.esperado.ausentes[0] })).toHaveCount(0)
       await expect(page.getByRole('button', { name: e.esperado.ausentes[1] })).toHaveCount(0)
       await expect(page.getByRole('button', { name: e.esperado.ausentes[2] })).toHaveCount(0)
@@ -203,7 +203,7 @@ const ESCENARIOS: Record<string, Implementacion> = {
       await expect(tarjeta(page, 'CFDIs recibidos')).toContainText(e.esperado.recibidos)
       await expect(tarjeta(page, 'Conciliados')).toContainText(e.esperado.conciliados)
       await expect(tarjeta(page, 'Conciliados')).toContainText(e.esperado.porcentaje)
-      await expect(tarjeta(page, 'En excepcion')).toContainText(e.esperado.en_excepcion)
+      await expect(tarjeta(page, 'En excepción')).toContainText(e.esperado.en_excepcion)
       await expect(tarjeta(page, 'Monto conciliado')).toContainText(e.esperado.monto_conciliado)
       await expect(tarjeta(page, 'Monto conciliado')).toContainText(e.esperado.facturado)
     })
@@ -237,10 +237,10 @@ const ESCENARIOS: Record<string, Implementacion> = {
     const cola = await colaCargada(page)
     await paso(page, info, e.id, 'abrir Resolver sin nota', async () => {
       await cola.getByRole('button', { name: 'Resolver' }).first().click()
-      const dialogo = page.getByRole('dialog', { name: 'Resolver excepcion' })
+      const dialogo = page.getByRole('dialog', { name: 'Resolver excepción' })
       await expect(dialogo).toBeVisible()
       await expect(dialogo.getByRole('button', { name: 'Aceptar', exact: true })).toBeDisabled()
-      await expect(dialogo.getByRole('button', { name: 'Mantener en excepcion' })).toBeDisabled()
+      await expect(dialogo.getByRole('button', { name: 'Mantener en excepción' })).toBeDisabled()
     })
     await paso(page, info, e.id, 'cancelar', async () => {
       await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click()
@@ -272,9 +272,9 @@ const ESCENARIOS: Record<string, Implementacion> = {
     await entrarEscribiendo(page, 'ANALISTA')
     await paso(page, info, e.id, 'bitácora', async () => {
       const bitacora = page.waitForResponse((r) => r.url().includes('/api/auditoria') && r.ok())
-      await page.getByRole('button', { name: 'Bitacora', exact: true }).click()
+      await page.getByRole('button', { name: 'Bitácora', exact: true }).click()
       await bitacora
-      const tabla = panel(page, 'Bitacora de auditoria')
+      const tabla = panel(page, 'Bitácora de auditoría')
       for (const accion of e.esperado.acciones) {
         await expect(tabla.getByText(accion, { exact: true }).first()).toBeVisible()
       }
@@ -299,7 +299,7 @@ const ESCENARIOS: Record<string, Implementacion> = {
     await paso(page, info, e.id, 'resolver la excepción', async () => {
       await cola.getByRole('row').filter({ hasText: 'ATP081124RB7' }).filter({ hasText: '2026-06-P2' })
         .getByRole('button', { name: 'Resolver' }).click()
-      const dialogo = page.getByRole('dialog', { name: 'Resolver excepcion' })
+      const dialogo = page.getByRole('dialog', { name: 'Resolver excepción' })
       await dialogo.getByRole('textbox').fill('Ajuste autorizado (escenario E2E E01 sobre la base de demostración)')
       const resolucion = page.waitForResponse((r) => r.url().includes('/resolver') && r.request().method() === 'POST')
       await dialogo.getByRole('button', { name: 'Aceptar', exact: true }).click()
@@ -308,10 +308,10 @@ const ESCENARIOS: Record<string, Implementacion> = {
     })
     await paso(page, info, e.id, 'el tablero y la cola cambian', async () => {
       await expect(tarjeta(page, 'Conciliados')).toContainText(e.esperado.conciliados)
-      await expect(tarjeta(page, 'En excepcion')).toContainText(e.esperado.en_excepcion)
+      await expect(tarjeta(page, 'En excepción')).toContainText(e.esperado.en_excepcion)
       await expect(cola.getByRole('row')).toHaveCount(e.esperado.filas + 1)
-      await page.getByRole('button', { name: 'Bitacora', exact: true }).click()
-      await expect(panel(page, 'Bitacora de auditoria').getByText(e.esperado.accion_en_bitacora, { exact: true }).first())
+      await page.getByRole('button', { name: 'Bitácora', exact: true }).click()
+      await expect(panel(page, 'Bitácora de auditoría').getByText(e.esperado.accion_en_bitacora, { exact: true }).first())
         .toBeVisible()
     })
   },
