@@ -327,7 +327,7 @@ def _sin_pareja(
         lineas = ", ".join(sorted(_nombre(linea) for linea in libres_dentro))
         con = f" y compite con {', '.join(sorted(rivales))}" if rivales else ""
         return _veredicto(ResultadoMatch.PARCIAL, R.EMPATE,
-                          f"Empate: {monto} cuadra igual de bien con la(s) línea(s) {lineas}{con}. "
+                          f"Empate: {monto} cabe en la tolerancia de {lineas}{con}. "
                           "El motor no elige la primera: lo decide el analista.", c, reglas)
     ocupadas = [linea for linea in compatibles if linea.id in amparadas and _dentro(c, linea, reglas)]
     if ocupadas:

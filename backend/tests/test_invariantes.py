@@ -37,6 +37,7 @@ from app.services.conciliacion import (
     ReglasConciliacion,
     cancelar_cfdi,
     dar_de_baja,
+    pesos,
     planear_corrida,
     resolver_manual,
 )
@@ -273,9 +274,14 @@ def test_el_resultado_no_depende_del_orden_de_los_lotes() -> None:
 
 
 def test_el_motivo_que_recibe_el_analista_es_cierto() -> None:
-    """Defecto: la factura que perdía su línea contra otra más cercana de la MISMA corrida recibía «excede la
-    tolerancia», aunque cabía en ella. En mil periodos al azar, cada motivo se vuelve a comprobar aquí."""
+    """Dos defectos: la factura que perdía su línea contra otra más cercana de la MISMA corrida recibía
+    «excede la tolerancia», aunque cabía en ella; y un empate decía «cuadra igual de bien» con líneas a
+    distinta distancia. En mil periodos al azar, el motivo se vuelve a escribir aquí con otro cálculo."""
     azar, vistas = random.Random(7), set()
+
+    def cabe(c: CfdiEnCorrida, x: CandidatoReporte) -> bool:
+        return abs(c.base_centavos - x.comision_centavos) <= max(100, x.comision_centavos // 200)
+
     for _ in range(1_000):
         lineas = [CandidatoReporte(i, P, R_A, 400_000 + azar.choice((0, 700, 1_500, 3_000)), clave=f"L-{i}")
                   for i in range(azar.randint(1, 4))]
@@ -285,17 +291,26 @@ def test_el_motivo_que_recibe_el_analista_es_cierto() -> None:
         decisiones = planear_corrida(cfdis, lineas, ReglasConciliacion(**TOL)).decisiones
         amparadas = {v.reporte_id: c.uuid for c, v in decisiones if v.resultado is ResultadoMatch.MATCH}
         for c, v in decisiones:
-            cuadran = {x.id for x in lineas
-                       if abs(c.base_centavos - x.comision_centavos) <= max(100, x.comision_centavos // 200)}
-            libres = cuadran - amparadas.keys()
+            cuadran = [x for x in lineas if cabe(c, x)]
+            libres = [x for x in cuadran if x.id not in amparadas]
             vistas.add(regla := v.regla.value)
             if v.resultado is ResultadoMatch.MATCH:
-                assert v.reporte_id in cuadran
+                assert v.reporte_id in {x.id for x in cuadran}
+            elif regla == "EMPATE":
+                otros = sorted(o.uuid for o, _ in decisiones if o.uuid not in {c.uuid, *amparadas.values()}
+                               and any(cabe(o, x) for x in libres))
+                compite = f" y compite con {', '.join(otros)}" if otros else ""
+                assert libres and v.motivo.startswith(
+                    f"Empate: {pesos(c.base_centavos)} cabe en la tolerancia de "
+                    f"{', '.join(x.clave for x in libres)}{compite}. ")
             elif regla == "REPORTE_YA_CONCILIADO":
-                assert cuadran and not libres and all(amparadas[x] in v.motivo for x in cuadran)
+                dice = ("La línea que le corresponde ya la ampara el CFDI" if len(cuadran) == 1
+                        else "Las líneas que le corresponden ya las amparan")
+                assert cuadran and not libres and v.motivo.startswith(
+                    f"{dice} {', '.join(sorted(amparadas[x.id] for x in cuadran))}: ")
             else:
-                assert (regla, bool(libres), bool(cuadran)) in {("EMPATE", True, True),
-                                                                ("FUERA_DE_TOLERANCIA", False, False)}
+                assert (regla, cuadran) == ("FUERA_DE_TOLERANCIA", [])
+                assert "excede la tolerancia" in v.motivo or "no cuadra con ninguna línea" in v.motivo
     assert vistas == {"EXACTA", "EN_TOLERANCIA", "EMPATE", "REPORTE_YA_CONCILIADO", "FUERA_DE_TOLERANCIA"}
 
 
