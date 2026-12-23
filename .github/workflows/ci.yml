@@ -93,6 +93,15 @@ jobs:
       - run: npm test --if-present
       # `npm run build` corre `tsc --noEmit` (tipos estrictos) antes de empaquetar.
       - run: npm run build
+      # La carpeta que se publica en Vercel, con las dependencias recortadas de su función y no las de la imagen.
+      - name: la demo pública se arma y su API arranca sembrada
+        working-directory: .
+        run: |
+          despliegue/armar_demo.sh
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r .demo/requirements.txt uvicorn==0.54.0
+          (cd .demo/api && "$RUNNER_TEMP/venv/bin/uvicorn" index:app --port 8000 &)
+          herramientas/humo.sh http://localhost:8000
 
   # Las imágenes son las que levanta docker-compose (no hay despliegue en la nube: ver RUNBOOK.md). Lección de
   # Verificarro (19-nov): el CI probaba en 3.12 y la imagen traía 3.10; todo salía en verde y la imagen no servía.

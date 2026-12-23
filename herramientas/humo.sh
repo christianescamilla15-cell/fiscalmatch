@@ -3,12 +3,19 @@
 #
 #   herramientas/humo.sh <url-api> [url-portal]
 #   herramientas/humo.sh http://localhost:8000 http://localhost:5173      # pila de docker compose
+#   herramientas/humo.sh demo [url]                                       # la demo: página, portal y API
 #
 # La usan el job «imagen» del CI (contra la imagen recién construida y PostgreSQL) y el RUNBOOK.
 # Cada llamada espera hasta HUMO_TIMEOUT segundos (90 por omisión) a que el servicio arranque.
 set -uo pipefail
 
-API="${1:?uso: herramientas/humo.sh <url-api> [url-portal]}"
+DEMO=""
+if [ "${1:-}" = "demo" ]; then
+  DEMO="${2:-https://ch-demo-fiscalmatch.vercel.app}"
+  DEMO="${DEMO%/}"
+  set -- "$DEMO" "$DEMO/portal"
+fi
+API="${1:?uso: herramientas/humo.sh <url-api> [url-portal] | demo [url]}"
 FRONT="${2:-}"
 TIMEOUT="${HUMO_TIMEOUT:-90}"
 API="${API%/}"
@@ -60,10 +67,22 @@ if [ -n "$FRONT" ]; then
   fi
   codigo="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${FRONT}/excepciones")"
   if [ "$codigo" = "200" ]; then ok "ruta profunda → index.html"; else falla "ruta profunda → ${codigo}"; fi
-  if curl -fsS --max-time 10 "${FRONT}/api/version" | grep -q '"nombre":"FiscalMatch API"'; then
+  origen="$(printf '%s' "$FRONT" | cut -d/ -f1-3)"                 # el portal llama a /api en su mismo origen
+  if curl -fsS --max-time 10 "${origen}/api/version" | grep -q '"nombre":"FiscalMatch API"'; then
     ok "el portal reenvía /api a la API"
   else
     falla "el proxy /api del portal no llega a la API"
+  fi
+fi
+
+if [ -n "$DEMO" ]; then
+  echo "humo: página de la demo ${DEMO}"
+  if curl -fsS --max-time 10 "${DEMO}/" | grep -q 'src="app.mjs"'; then ok "la página carga"; else falla "la página no es la de demo/"; fi
+  # Lo publicado es lo del repo: la página corre exactamente la copia del motor que revisan las pruebas.
+  if curl -fsS --max-time 10 "${DEMO}/motor.mjs" | cmp -s - "$(dirname "$0")/../demo/motor.mjs"; then
+    ok "su motor es el del repositorio"
+  else
+    falla "su motor no es el de demo/motor.mjs: hay que volver a publicar"
   fi
 fi
 

@@ -32,3 +32,6 @@ yarn-error.log*
 e2e/evidencia/
 playwright-report/
 test-results/
+# Lo que se publica como demo (despliegue/armar_demo.sh) y su liga con Vercel
+.demo/
+.vercel/

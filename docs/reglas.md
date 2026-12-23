@@ -321,6 +321,20 @@ Escenarios (los corre Playwright; el job `e2e` del CI: lectura y después E01 co
 | `L14` | lectura | ANALISTA | Acceso | entrar como analista → Salir → recargar | cerrar sesión borra el token: recargar no regresa al panel |
 | `E01` | escritura | ANALISTA | Resolver excepción | entrar como analista → Resolver la excepción de ATP081124RB7 en 2026-06-P2 → escribir la nota → Aceptar | seed: P-PARCIAL-01 pasa a CONCILIADO por criterio humano |
 
+## 16. La demo pública · `demo/`
+
+La página corre una copia en JavaScript de `repartir` (`demo/motor.mjs`). Las pruebas la abren en un Chrome sin
+ventana, con los encabezados con los que se publica, y la comparan con el motor de Python. En el CI Chrome es
+obligatorio; en local, sin él, se saltan.
+
+| # | Regla | Pruebas |
+|---|---|---|
+| D1 | La página decide lo mismo que el motor: en 3,000 casos al azar dan la misma regla, la misma línea, la misma diferencia y los mismos nombres en el motivo | `backend/tests/test_demo.py::test_la_pagina_decide_lo_mismo_que_el_motor` |
+| D2 | En los 120 órdenes, Tally da una sola respuesta y el programa común, doce. «Revolver» no repite un orden hasta que ya salieron todos | `backend/tests/test_demo.py::test_en_los_120_ordenes_tally_da_una_sola_respuesta_y_el_programa_comun_doce`, `backend/tests/test_demo.py::test_revolver_no_repite_un_orden_hasta_que_ya_salieron_todos` |
+| D3 | Lo que se ve (casillas, hilos y motivos) es lo que decidió el motor, en los dos idiomas; cada motivo posible sale al menos una vez | `backend/tests/test_demo.py::test_la_pagina_muestra_lo_que_decide_el_motor_y_por_que` |
+| D4 | Un importe nuevo empieza la cuenta otra vez y detiene la prueba de los 120 órdenes, si estaba corriendo | `backend/tests/test_demo.py::test_un_importe_nuevo_empieza_la_cuenta_otra_vez`, `backend/tests/test_demo.py::test_probar_todos_se_detiene_si_cambias_un_importe_y_si_no_llega_al_final` |
+| D5 | Cambiar de idioma no borra lo probado; los dos idiomas dicen lo mismo y uno inexistente no rompe la página | `backend/tests/test_demo.py::test_cambiar_de_idioma_no_borra_lo_probado`, `backend/tests/test_demo.py::test_todo_esta_en_los_dos_idiomas` |
+
 ## Lo que NO cubre esta tabla (y por qué)
 
 - **Vigencia real del certificado (V12)** y **estatus de cancelación**: exigen consultar al SAT; la cancelación la

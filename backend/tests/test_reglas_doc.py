@@ -12,7 +12,7 @@ from apoyo import RAIZ_REPO
 
 DOC = RAIZ_REPO / "docs" / "reglas.md"
 _REF = re.compile(r"`(backend/tests/[\w/]+\.py)::(test_\w+)`")
-_FILA_REGLA = re.compile(r"^\|\s*([A-Z]\d+)\s*\|")
+_FILA_REGLA = re.compile(r"^\|\s*([A-Z]+\d+[a-z]?)\s*\|")
 
 
 def _filas() -> list[tuple[str, str]]:
@@ -31,10 +31,13 @@ def _pruebas_de(archivo: str) -> dict[str, bool]:
     return pruebas
 
 
-def test_la_tabla_tiene_todas_sus_reglas() -> None:
+def test_la_tabla_tiene_las_reglas_que_dice_el_readme() -> None:
     identificadores = [ident for ident, _ in _filas()]
-    assert len(identificadores) >= 70, "la tabla perdió reglas"
     assert len(identificadores) == len(set(identificadores)), "hay identificadores de regla repetidos"
+    for readme in ("README.md", "README.en.md"):
+        texto = (RAIZ_REPO / readme).read_text(encoding="utf-8")
+        dichas = re.findall(r"\[(\d+) [^\]]+\]\(docs/reglas\.md\)", texto)
+        assert dichas == [str(len(identificadores))], readme
 
 
 def test_cada_regla_cita_al_menos_una_prueba() -> None:

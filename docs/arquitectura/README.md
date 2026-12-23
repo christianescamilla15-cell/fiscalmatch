@@ -119,8 +119,8 @@ no esté CONCILIADO, cancelar un RECHAZADO o un CANCELADO (la API responde 409 s
 
 ## 5. Despliegue
 
-No hay despliegue en la nube (ni Vercel, ni Render, ni otro): la pila corre con `docker compose` y el CI
-construye y arranca las mismas imágenes. Ver [`RUNBOOK.md`](../../RUNBOOK.md).
+La pila corre con `docker compose` y el CI construye y arranca las mismas imágenes. En la nube sólo está la demo,
+con datos inventados y sin PostgreSQL. Ver [`RUNBOOK.md`](../../RUNBOOK.md).
 
 ```mermaid
 flowchart LR

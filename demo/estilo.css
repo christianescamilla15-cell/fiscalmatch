@@ -1,0 +1,170 @@
+/* Papel de contabilidad y lápiz de auditor: rojo para el programa común, azul para Tally. */
+
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 400; font-display: swap; src: url('fuentes/bricolage-grotesque-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 800; font-display: swap; src: url('fuentes/bricolage-grotesque-latin-800-normal.woff2') format('woff2'); }
+
+:root {
+  color-scheme: light;
+  --papel: #e4eedd;
+  --raya: #cfdfc7;
+  --hoja: #f6faf3;
+  --tinta: #14241b;
+  --suave: #43574a;
+  --rojo: #b9251a;
+  --azul: #1746b0;
+  --renglon: 1.75rem;
+  --orilla: clamp(1rem, 4vw, 3.5rem);
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  min-height: 100vh;
+  background: var(--papel) repeating-linear-gradient(transparent 0 calc(var(--renglon) - 1px), var(--raya) calc(var(--renglon) - 1px) var(--renglon));
+  color: var(--tinta);
+  font: 400 1.0625rem/var(--renglon) 'Bricolage Grotesque', 'Avenir Next', 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--azul); outline-offset: 3px; }
+h1, h2, h3, b { font-weight: 800; }
+ul, ol { padding: 0; list-style: none; }
+
+.barra, main, footer { max-width: 84rem; margin: 0 auto; padding: 0 var(--orilla); }
+.barra { display: flex; justify-content: space-between; align-items: center; padding-top: var(--renglon); }
+.barra nav { display: flex; gap: clamp(1rem, 3vw, 1.5rem); }
+.marca { font-weight: 800; font-size: 1.25rem; text-decoration: none; }
+.aviso { padding: var(--renglon) 0; max-width: 40rem; }
+
+/* ---------------------------------------------------------------------------------------------- el planteo */
+
+.juego { display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); column-gap: clamp(2.5rem, 6vw, 6rem); padding: var(--renglon) 0 calc(var(--renglon) * 2); }
+h1 { font-size: clamp(2.75rem, 5.2vw, 4.25rem); line-height: calc(var(--renglon) * 2.5); letter-spacing: -0.035em; padding-bottom: var(--renglon); }
+.botones { display: flex; flex-wrap: wrap; gap: 0.75rem; padding: var(--renglon) 0; }
+button {
+  min-height: 3rem; padding: 0.5rem 1.15rem; border: 2px solid var(--tinta); border-radius: 0.3rem;
+  background: var(--hoja); color: inherit; font: inherit; font-weight: 800; line-height: 1.4; cursor: pointer;
+}
+button:hover { background: #fff; }
+button.principal { background: var(--tinta); color: var(--hoja); }
+button.principal:hover { background: #26402f; }
+button:active { transform: translateY(1px); }
+.estado { min-height: calc(var(--renglon) * 3); }
+
+/* ------------------------------------------------------------------------------------------------- la mesa */
+
+.mesa, .cuentas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 10.5rem) minmax(0, 1fr); column-gap: clamp(2.1rem, 6.5vw, 6.5rem); }
+.mesa { position: relative; grid-template-rows: auto 1fr; }
+.mesa section { grid-row: span 2; display: grid; grid-template-rows: subgrid; }
+.mesa h2 { padding-bottom: 0.6rem; font-size: 1.0625rem; line-height: 1.3; }
+.mesa h2 small { display: block; font-size: 0.9375rem; font-weight: 400; color: var(--suave); }
+.otro h2 span { color: var(--rojo); }
+.tally h2 span { color: var(--azul); }
+.mesa ul, .mesa ol { display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem; }
+
+.hilos { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.hilos path { fill: none; stroke-width: 3; stroke-linecap: round; }
+.hilos .otro { stroke: var(--rojo); }
+.hilos .tally { stroke: var(--azul); }
+.hilos .suelto { stroke-width: 2.5; stroke-dasharray: 1 7; }
+
+#facturas li {
+  display: flex; align-items: center; gap: 0.6rem; min-height: 3.25rem; padding: 0 0.6rem;
+  background: var(--hoja); border: 1.5px solid var(--tinta); border-radius: 0.2rem;
+}
+#facturas b { font-size: 1.5rem; }
+.monto { flex: 1; display: flex; align-items: baseline; }
+.monto::before { content: '$'; }
+.monto input {
+  width: 100%; min-width: 0; padding: 0.3rem 0; border: 0; border-bottom: 1.5px dotted var(--suave);
+  background: none; color: inherit; font: inherit; text-align: right;
+}
+.monto input:focus { outline: 0; border-bottom: 2px solid var(--azul); }
+#facturas li:focus-within { border-color: var(--azul); box-shadow: 0 0 0 2px var(--azul); }
+
+.lado li {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 0.75rem; min-height: 4rem; padding: 0.4rem 0.9rem;
+  background: var(--hoja); border: 1.5px solid var(--tinta); border-radius: 0.2rem; line-height: 1.3;
+}
+.lado .venta { font-weight: 800; }
+.lado .precio { grid-row: 2; }
+.lado .para { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 0.35rem; font-size: 1.5rem; }
+.otro .para { color: var(--rojo); }
+.tally .para { color: var(--azul); }
+.lado .resto { border-style: dashed; background: none; }
+.lado .resto .para { grid-row: 1; }
+
+/* -------------------------------------------------------------------------------- los palitos y los motivos */
+
+.cuentas { padding: var(--renglon) 0; }
+.cuentas p { display: flex; flex-direction: column; align-items: flex-start; white-space: nowrap; }
+.cuentas .tally { grid-column: 3; }
+.cuentas svg { height: calc(var(--renglon) * 2.5); max-width: 100%; overflow: visible; }
+.cuentas path { fill: none; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 1; animation: trazar 260ms ease-out backwards; }
+.cuentas .otro path { stroke: var(--rojo); }
+.cuentas .tally path { stroke: var(--azul); }
+.cuentas span { font-weight: 800; font-size: 1.25rem; line-height: 1.3; }
+@keyframes trazar { from { stroke-dashoffset: 1; } }
+
+.motivos h2, .razones h2 { font-size: 1.375rem; line-height: var(--renglon); }
+dl div { display: flex; gap: 0.9rem; }
+dt { flex: 0 0 1.2rem; font-weight: 800; color: var(--azul); }
+
+/* ------------------------------------------------------------------------------------------------ el porqué */
+
+.razones { padding: var(--renglon) 0 calc(var(--renglon) * 2); border-top: 2px solid var(--tinta); }
+.tres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--renglon) clamp(1.5rem, 4vw, 4rem); padding: var(--renglon) 0; }
+.tres h3 { font-size: 1.0625rem; line-height: var(--renglon); }
+.fondo { max-width: 46rem; }
+.fondo p + p { padding-top: var(--renglon); }
+.enlaces { display: flex; flex-wrap: wrap; column-gap: 2rem; font-weight: 800; }
+footer { padding-bottom: calc(var(--renglon) * 2); }
+
+/* --------------------------------------------------------------------------------------------- en el celular */
+
+/* Todo en una columna: el diagrama, y justo debajo los botones y la cuenta. */
+@media (max-width: 60rem) {
+  .juego { display: flex; flex-direction: column; }
+  .planteo, .tablero { display: contents; }
+  .mesa { order: 1; padding-top: var(--renglon); }
+  .botones { order: 2; padding: var(--renglon) 0 0; }
+  .cuentas { order: 3; }
+  .estado { order: 4; min-height: calc(var(--renglon) * 2); }
+  .motivos { order: 5; padding-top: var(--renglon); }
+}
+
+@media (max-width: 40rem) {
+  body { font-size: 1rem; }
+  h1 { line-height: calc(var(--renglon) * 2); padding-bottom: calc(var(--renglon) / 2); }
+  .botones { gap: 0.5rem; }
+  button { padding: 0.5rem 0.9rem; }
+  .estado { min-height: calc(var(--renglon) * 3); }
+  .mesa { column-gap: 2.1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 6.4rem) minmax(0, 1fr); padding-top: calc(var(--renglon) / 2); }
+  .cuentas { grid-template-columns: 1fr 1fr; padding: calc(var(--renglon) / 2) 0; }
+  .cuentas .tally { grid-column: 2; }
+  .mesa h2 { font-size: 0.9375rem; }
+  .mesa h2 small { font-size: 0.8125rem; }
+  #facturas li { gap: 0.3rem; padding: 0 0.4rem; min-height: 3rem; }
+  #facturas b { font-size: 1.125rem; }
+  .monto::before { content: none; }
+  .lado li { padding: 0.35rem 0.5rem; column-gap: 0.25rem; min-height: 3.5rem; font-size: 0.875rem; }
+  .lado .para { font-size: 1.25rem; gap: 0.2rem; }
+  .lado .resto { grid-template-columns: 1fr; }
+  .lado .resto .para { grid-column: 1; grid-row: 2; }
+  .cuentas p { white-space: normal; }
+  .cuentas span { font-size: 1.0625rem; }
+  .tres { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 22rem) {
+  .mesa { column-gap: 1.2rem; grid-template-columns: minmax(0, 1fr) minmax(0, 5.8rem) minmax(0, 1fr); }
+  .lado li { padding: 0.35rem; font-size: 0.8125rem; }
+  .lado .para { font-size: 1.125rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cuentas path { animation: none; }
+}

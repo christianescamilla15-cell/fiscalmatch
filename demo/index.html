@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tally · Haz que adivine</title>
+<meta name="description" content="Revuelve el orden en que llegan cinco facturas. Un programa común cambia de respuesta; Tally no.">
+<meta name="theme-color" content="#e4eedd">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fuentes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fuentes/bricolage-grotesque-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="motor.mjs">
+<link rel="modulepreload" href="textos.mjs">
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="https://github.com/christianescamilla15-cell/fiscalmatch">Tally</a>
+  <nav>
+    <a id="idioma" href="?lang=en" hreflang="en" lang="en">English</a>
+    <a href="/portal/" data-t="portal"></a>
+    <a href="https://github.com/christianescamilla15-cell/fiscalmatch" data-t="codigo"></a>
+  </nav>
+</header>
+
+<main>
+  <noscript><p class="aviso">Esta página necesita JavaScript para correr el reparto. El código, sus pruebas y la explicación
+    están en <a href="https://github.com/christianescamilla15-cell/fiscalmatch">GitHub</a>.</p></noscript>
+
+  <section class="juego" id="juego" hidden>
+    <div class="planteo">
+      <h1 data-t="titulo"></h1>
+      <p class="entrada" data-t="entrada"></p>
+      <p class="botones">
+        <button type="button" class="principal" id="revolver" data-t="revolver"></button>
+        <button type="button" id="todos" data-t="todos"></button>
+      </p>
+      <p class="estado" id="estado" role="status"></p>
+    </div>
+
+    <div class="tablero">
+      <div class="mesa" id="mesa">
+        <svg class="hilos" id="hilos" aria-hidden="true"></svg>
+        <section class="lado otro">
+          <h2><span data-t="otro"></span> <small data-t="otro_como"></small></h2>
+          <ul id="ventas-otro"></ul>
+        </section>
+        <section class="llegada">
+          <h2><span data-t="llegada"></span> <small data-t="llegada_como"></small></h2>
+          <ol id="facturas"></ol>
+        </section>
+        <section class="lado tally">
+          <h2><span>Tally</span> <small data-t="tally_como"></small></h2>
+          <ul id="ventas-tally"></ul>
+        </section>
+      </div>
+      <div class="cuentas">
+        <p class="otro" id="cuenta-otro"><svg aria-hidden="true"></svg><span></span></p>
+        <p class="tally" id="cuenta-tally"><svg aria-hidden="true"></svg><span></span></p>
+      </div>
+  
+      <div class="motivos">
+        <h2 data-t="motivos"></h2>
+        <dl id="motivos"></dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="razones" id="razones" hidden>
+    <h2 data-t="por_que"></h2>
+    <div class="tres">
+      <div><h3 data-t="por_que_1"></h3><p data-t="por_que_1_texto"></p></div>
+      <div><h3 data-t="por_que_2"></h3><p data-t="por_que_2_texto"></p></div>
+      <div><h3 data-t="por_que_3"></h3><p data-t="por_que_3_texto"></p></div>
+    </div>
+    <div class="fondo">
+      <p data-t="historia"></p>
+      <p data-t="copia"></p>
+      <p data-t="limites"></p>
+      <p class="enlaces">
+        <a href="/portal/" data-t="enlace_portal"></a>
+        <a href="https://github.com/christianescamilla15-cell/fiscalmatch" data-t="enlace_codigo"></a>
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer><a href="https://christianhernandez.vercel.app" data-t="pie"></a></footer>
+</body>
+</html>
