@@ -18,7 +18,7 @@ grep -vE '^(#|$|uvicorn|uvloop|httptools|watchfiles|websockets|psycopg)' "$raiz/
 
 python3 "$raiz/despliegue/motor_navegador.py"      # el motor de «Concilia tus facturas»
 cp -r "$raiz/demo" "$demo/public"
-rm "$demo/public/facturas/puente.py"                # viaja dentro de motor/tally.json
+rm -rf "$demo/public/facturas/"{puente.py,__pycache__}      # el puente viaja dentro de motor/tally.json
 mv "$demo/public/vercel.json" "$demo/"
 cd "$raiz/frontend"
 npm ci --no-audit --no-fund
