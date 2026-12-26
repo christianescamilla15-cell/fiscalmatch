@@ -86,7 +86,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
           cache: npm
@@ -170,7 +170,7 @@ jobs:
         run: herramientas/humo.sh http://localhost:8000 http://localhost:5173
       - name: sembrar los datos conocidos (los escenarios esperan las cifras de seed/sembrar.py)
         run: docker compose run --rm -v "$PWD/seed:/seed:ro" -e PYTHONPATH=/app api python /seed/sembrar.py
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
           cache: npm
