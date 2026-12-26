@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Arma en .demo/ lo que se publica: la página de demo/ en la raíz, el portal en /portal/ y la API como función.
+# Arma en .demo/ lo que se publica: las páginas de demo/ en la raíz, el portal en /portal/ y la API como función.
 #
 #   despliegue/armar_demo.sh        # después: vercel deploy .demo   (RUNBOOK.md, «La demo pública»)
 set -euo pipefail
@@ -16,7 +16,9 @@ find "$demo/api" -name __pycache__ -prune -exec rm -rf {} +
 # Las mismas versiones que la API; el servidor y PostgreSQL no hacen falta en la función.
 grep -vE '^(#|$|uvicorn|uvloop|httptools|watchfiles|websockets|psycopg)' "$raiz/backend/requirements.txt" > "$demo/requirements.txt"
 
+python3 "$raiz/despliegue/motor_navegador.py"      # el motor de «Concilia tus facturas»
 cp -r "$raiz/demo" "$demo/public"
+rm "$demo/public/facturas/puente.py"                # viaja dentro de motor/tally.json
 mv "$demo/public/vercel.json" "$demo/"
 cd "$raiz/frontend"
 npm ci --no-audit --no-fund

@@ -6,6 +6,7 @@ que instalar. No puede resolver ningún nombre, así que tampoco sale de la máq
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -14,6 +15,7 @@ from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 CHROME = shutil.which("google-chrome") or shutil.which("chromium")
 LIMITE_S = 60
@@ -24,17 +26,24 @@ class _Publicada(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         reglas = json.loads((Path(self.directory) / "vercel.json").read_text(encoding="utf-8"))["headers"]
-        for encabezado in next(regla["headers"] for regla in reglas if regla["source"] == "/(.*)"):
-            self.send_header(encabezado["key"], encabezado["value"])
+        ruta = urlsplit(self.path).path
+        for regla in reglas:
+            if re.fullmatch(regla["source"], ruta):
+                for encabezado in regla["headers"]:
+                    self.send_header(encabezado["key"], encabezado["value"])
         super().end_headers()
 
     def log_message(self, *_) -> None:
         """Lo que pide la página es ruido en la salida de las pruebas."""
 
+    def log_request(self, *_) -> None:
+        self.server.pedidos.append(f"{self.command} {self.path}")
+
 
 @contextmanager
-def _servir(carpeta: Path) -> Iterator[str]:
+def _servir(carpeta: Path, pedidos: list[str]) -> Iterator[str]:
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(_Publicada, directory=str(carpeta))) as servidor:
+        servidor.pedidos = pedidos
         threading.Thread(target=servidor.serve_forever, daemon=True).start()
         yield f"http://127.0.0.1:{servidor.server_port}/"
         servidor.shutdown()
@@ -86,9 +95,12 @@ def _chrome(perfil: Path, *opciones: str) -> Iterator[tuple[Callable[..., dict],
 
 
 def visitar(carpeta: Path, consulta: str, guion: str, perfil: Path,
-            *opciones: str) -> tuple[object, list[str]]:
-    """Abre la página, corre el guion y devuelve lo que contestó y los errores de la consola."""
-    with _servir(carpeta) as raiz, _chrome(perfil, *opciones) as (pedir, dicho):
+            *opciones: str, pedidos: list[str] | None = None) -> tuple[object, list[str]]:
+    """Abre la página, corre el guion y devuelve lo que contestó y los errores de la consola.
+
+    En `pedidos` queda, en orden, todo lo que la página le pidió al servidor."""
+    pedidos = [] if pedidos is None else pedidos
+    with _servir(carpeta, pedidos) as raiz, _chrome(perfil, *opciones) as (pedir, dicho):
         for dominio in ("Page", "Runtime", "Log"):
             pedir(f"{dominio}.enable")
         pedir("Page.navigate", hasta="Page.loadEventFired", url=raiz + consulta)

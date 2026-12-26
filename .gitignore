@@ -35,3 +35,5 @@ test-results/
 # Lo que se publica como demo (despliegue/armar_demo.sh) y su liga con Vercel
 .demo/
 .vercel/
+# El motor que corre en el navegador (despliegue/motor_navegador.py lo arma)
+demo/facturas/motor/

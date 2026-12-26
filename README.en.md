@@ -39,8 +39,12 @@ listed right there.
 
 ## With your own invoices
 
-A folder of XML files and a sheet with what you expect to collect or pay. It runs on your machine, with no database, and
-nothing leaves it:
+**[Match them in the browser](https://ch-demo-fiscalmatch.vercel.app/facturas/?lang=en)**: choose your XML files, or the ZIP you
+download from the tax authority (SAT), and a sheet with what you expect to collect or pay. There is nothing to install and your
+files never leave your machine: the page downloads the engine and runs it there. A test requires it to give the same answer as
+the command.
+
+It also runs from the terminal, with no database:
 
 ```bash
 cd backend && pip install -r requirements.txt
@@ -57,7 +61,7 @@ that was cancelled at the tax authority (SAT), because that is not looked up. It
 
 | | |
 |---|---|
-| Rules | [148 rules](docs/reglas.md) (in Spanish), each with its own test. Another test checks that none is missing |
+| Rules | [153 rules](docs/reglas.md) (in Spanish), each with its own test. Another test checks that none is missing |
 | Comparison batch | 33 synthetic invoices with their outcome declared by hand, invoice by invoice and rule by rule. All 33 agree. If the batch is altered, the test catches it |
 | Order of arrival | All 120 ways of ordering five invoices give the same result |
 | Demo | The page runs a JavaScript copy of the matching. On 3,000 random cases it decides the same as the engine, for the same reason |

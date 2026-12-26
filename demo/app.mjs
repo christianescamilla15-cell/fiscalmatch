@@ -34,6 +34,7 @@ function traducir() {
   for (const [clave, ficha] of Object.entries(fichas)) ficha.querySelector('input').setAttribute('aria-label', di('importe_de', { clave }));
   const otro = idioma === 'es' ? 'en' : 'es';
   Object.assign($('idioma'), { textContent: di('otro_idioma'), href: `?lang=${otro}`, hreflang: otro, lang: otro });
+  for (const n of document.querySelectorAll('a[href^="/facturas/"]')) n.href = `/facturas/?lang=${idioma}`;
 }
 
 // ------------------------------------------------------------------------------------------------ los dos programas

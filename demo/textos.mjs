@@ -5,6 +5,7 @@ export const TEXTOS = {
     titulo: 'Haz que adivine',
     descripcion: 'Revuelve el orden en que llegan cinco facturas. Un programa común cambia de respuesta; Tally no.',
     otro_idioma: 'English',
+    propias: 'Tus facturas',
     portal: 'Portal',
     codigo: 'Código',
 
@@ -51,6 +52,7 @@ export const TEXTOS = {
     historia: 'Tally también dependía del orden: hasta noviembre, de dos facturas iguales conciliaba la primera en llegar. Hoy una prueba juega los 120 órdenes de cinco facturas y exige siempre el mismo reparto.',
     copia: 'Esta página corre una copia del reparto en JavaScript. En cada cambio, otra prueba compara miles de casos con el motor de Python: misma decisión y mismo motivo.',
     limites: 'Las ventas y los importes son inventados. Aquí sólo está el reparto: el portal completo también revisa que cada CFDI esté bien hecho y le da al analista la cola de lo que falta decidir.',
+    enlace_propias: 'Conciliar tus facturas',
     enlace_portal: 'Abrir el portal completo',
     enlace_codigo: 'Ver el código y sus pruebas',
     pie: 'Un proyecto de Christian Hernández',
@@ -60,6 +62,7 @@ export const TEXTOS = {
     titulo: 'Make it guess',
     descripcion: 'Shuffle the order in which five invoices arrive. An ordinary program changes its answer; Tally doesn’t.',
     otro_idioma: 'Español',
+    propias: 'Your invoices',
     portal: 'Portal',
     codigo: 'Code',
 
@@ -106,6 +109,7 @@ export const TEXTOS = {
     historia: 'Tally used to depend on the order too: until November, given two identical invoices it matched whichever arrived first. Now a test plays the 120 orders of five invoices and demands the same outcome every time.',
     copia: 'This page runs a copy of the matching in JavaScript. On every change, another test compares thousands of cases with the Python engine: same decision, same reason.',
     limites: 'The sales and the amounts are made up. Only the matching is here: the full portal, in Spanish, also checks that each invoice is well formed and gives the analyst a queue of what’s left to decide.',
+    enlace_propias: 'Match your own invoices',
     enlace_portal: 'Open the full portal',
     enlace_codigo: 'See the code and its tests',
     pie: 'A project by Christian Hernández',
