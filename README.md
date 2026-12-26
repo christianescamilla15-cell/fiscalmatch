@@ -36,6 +36,21 @@ una. **[Ábrelo con datos inventados](https://ch-demo-fiscalmatch.vercel.app/por
 
 [![El panel del analista: 24 facturas, 14 conciliadas y 7 en revisión con su motivo](docs/capturas/tablero.png)](https://ch-demo-fiscalmatch.vercel.app/portal/)
 
+## Con tus facturas
+
+Una carpeta con XML y una hoja con lo que esperas cobrar o pagar. Corre en tu equipo, sin base de datos y sin que nada salga
+de él:
+
+```bash
+cd backend && pip install -r requirements.txt
+python -m app.carpeta tests/golden/lote_2026_09/cfdis ../ejemplo/esperado.csv \
+  --receptor FMA240101AB1 --cp 06600 --salida resultado.csv
+```
+
+La hoja es un CSV con `rfc`, `importe` (sin IVA) y `fecha`; `clave` es opcional. Para cada factura, `resultado.csv` dice si
+cuadró, con qué venta y, si no, por qué. También lista las ventas que nadie facturó. Usa las mismas reglas que el portal: con
+el lote de comparación da lo mismo, salvo la factura que está cancelada ante el SAT, porque eso no se consulta.
+
 ## Cómo está probado
 
 | | |
