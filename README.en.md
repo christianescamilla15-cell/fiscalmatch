@@ -37,6 +37,22 @@ listed right there.
 
 [![The analyst’s panel: 24 invoices, 14 reconciled and 7 under review, each with its reason](docs/capturas/tablero.png)](https://ch-demo-fiscalmatch.vercel.app/portal/)
 
+## With your own invoices
+
+A folder of XML files and a sheet with what you expect to collect or pay. It runs on your machine, with no database, and
+nothing leaves it:
+
+```bash
+cd backend && pip install -r requirements.txt
+python -m app.carpeta tests/golden/lote_2026_09/cfdis ../ejemplo/esperado.csv \
+  --receptor FMA240101AB1 --cp 06600 --salida resultado.csv
+```
+
+The sheet is a CSV with `rfc`, `importe` (amount before VAT) and `fecha` (date); `clave` (your reference) is optional. For
+each invoice, `resultado.csv` says whether it matched, with which sale and, if not, why. It also lists the sales nobody
+invoiced. It uses the same rules as the portal: on the comparison batch it gives the same answers, except for the invoice
+that was cancelled at the tax authority (SAT), because that is not looked up. Its messages are in Spanish.
+
 ## How it is tested
 
 | | |
