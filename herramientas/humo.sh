@@ -84,6 +84,21 @@ if [ -n "$DEMO" ]; then
   else
     falla "su motor no es el de demo/motor.mjs: hay que volver a publicar"
   fi
+  if curl -fsS --max-time 10 "${DEMO}/facturas/" | grep -q 'src="/facturas/app.mjs"'; then
+    ok "«Concilia tus facturas» carga"
+  else
+    falla "/facturas/ no es la página de demo/facturas/"
+  fi
+  if curl -fsS --max-time 10 "${DEMO}/facturas/motor/tally.json" | python3 -c '
+import json, pathlib, sys
+raiz, archivos = pathlib.Path(sys.argv[1]), json.load(sys.stdin)["archivos"]
+rutas = {"puente.py": raiz / "demo/facturas/puente.py"}
+sys.exit(any(texto != rutas.get(r, raiz / "backend" / r).read_text(encoding="utf-8") for r, texto in archivos.items()))
+' "$(dirname "$0")/.."; then
+    ok "y corre el motor del repositorio"
+  else
+    falla "/facturas/ no corre el motor de backend/app: hay que volver a publicar"
+  fi
 fi
 
 if [ "$fallas" -gt 0 ]; then

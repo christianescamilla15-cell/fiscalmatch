@@ -44,6 +44,7 @@ publica a mano desde una carpeta armada con lo que hay en el repo.
 | Ruta | Qué es | De dónde sale |
 |---|---|---|
 | `/` | «Haz que adivine»: una copia del reparto en JavaScript | `demo/` (ahí viven también los encabezados y las rutas, en `vercel.json`) |
+| `/facturas/` | «Concilia tus facturas»: el motor de Python, corriendo en el navegador del visitante | `demo/facturas/`, y `backend/app` con el intérprete que baja `despliegue/motor_navegador.py` |
 | `/portal/` | El portal completo | `frontend/`, construido con base `/portal/` |
 | `/api`, `/health` | La API como función, con SQLite en `/tmp` y sembrada en cada arranque | `backend/app`, `seed/` y `despliegue/api.py` |
 
@@ -53,11 +54,12 @@ cd .demo
 vercel link --project ch-demo-fiscalmatch    # sólo la primera vez
 vercel deploy                                # vista previa: abrirla y revisarla
 vercel promote <url-de-la-vista-previa>
-cd .. && herramientas/humo.sh demo           # página, portal y API, y que el motor publicado sea el del repo
+cd .. && herramientas/humo.sh demo           # páginas, portal y API, y que los motores publicados sean los del repo
 ```
 
 Si cambia `repartir` en `backend/app/services/conciliacion.py`, `backend/tests/test_demo.py` falla hasta que
-`demo/motor.mjs` vuelva a decidir lo mismo; después hay que publicar. Para revertir: `vercel rollback` y otra vez
+`demo/motor.mjs` vuelva a decidir lo mismo; después hay que publicar. «Concilia tus facturas» no lleva copia: sólo hay que
+publicar. Para probarla en local, primero `python3 despliegue/motor_navegador.py`. Para revertir: `vercel rollback` y otra vez
 `herramientas/humo.sh demo`.
 
 ## Operar un periodo

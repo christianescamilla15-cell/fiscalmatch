@@ -15,7 +15,7 @@ _REF = re.compile(r"`(backend/tests/[\w/]+\.py)::(test_\w+)`")
 _FILA_REGLA = re.compile(r"^\|\s*([A-Z]+\d+[a-z]?)\s*\|")
 #: Las reglas que ya hay. Quitar una del documento obliga a decirlo también aquí: comparar la tabla sólo con
 #: los README dejaría pasar que alguien borre filas y corrija el número en los dos.
-REGLAS_MINIMAS = 148
+REGLAS_MINIMAS = 153
 
 
 def _filas() -> list[tuple[str, str]]:

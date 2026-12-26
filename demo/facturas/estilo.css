@@ -1,0 +1,79 @@
+/* La página de las facturas propias. Los colores, la letra y los botones salen de /estilo.css. */
+
+.propias h1 { padding-top: var(--renglon); max-width: 14ch; }
+.entrada { max-width: 46rem; }
+.propias .botones { order: 0; padding: calc(var(--renglon) / 2) 0; }        /* la portada los reordena en el teléfono */
+
+form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: clamp(1.5rem, 4vw, 4rem); padding: var(--renglon) 0 0; }
+form.encima { outline: 3px dashed var(--azul); outline-offset: 0.75rem; }
+.pide { display: flex; flex-direction: column; border-top: 2px solid var(--tinta); padding-top: calc(var(--renglon) / 2); }
+.pide h2 { font-size: 1.375rem; line-height: var(--renglon); }
+form .ultimos { grid-column: 1 / -1; padding-top: var(--renglon); }
+form .estado { grid-column: 1 / -1; order: 0; min-height: calc(var(--renglon) * 2); }
+.elegido { font-weight: 800; color: var(--azul); overflow-wrap: anywhere; }
+
+.elige { position: relative; }
+.elige input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.elige span, .boton {
+  display: inline-flex; align-items: center; min-height: 3rem; padding: 0.5rem 1.15rem; border: 2px solid var(--tinta); border-radius: 0.3rem;
+  background: var(--hoja); font-weight: 800; line-height: 1.4; text-decoration: none;
+}
+.elige:hover span, .boton:hover { background: #fff; }
+.elige input:focus-visible + span { outline: 3px solid var(--azul); outline-offset: 3px; }
+
+input[type='text'] {
+  width: 100%; min-height: 3rem; padding: 0.4rem 0.7rem; border: 2px solid var(--tinta); border-radius: 0.3rem;
+  background: var(--hoja); color: inherit; font: inherit;
+}
+#receptor { max-width: 16rem; text-transform: uppercase; }
+button:disabled { opacity: 0.55; cursor: progress; }
+
+summary { min-height: 3rem; display: flex; align-items: center; font-weight: 800; cursor: pointer; text-decoration: underline; text-underline-offset: 0.2em; }
+summary::-webkit-details-marker { display: none; }
+.opciones { display: grid; gap: calc(var(--renglon) / 2); padding-bottom: var(--renglon); }
+.opciones span { display: block; line-height: 1.4; padding-bottom: 0.2rem; }
+.marca-opcion { display: flex; align-items: center; gap: 0.7rem; min-height: 3rem; }
+.marca-opcion input { flex: none; width: 1.4rem; height: 1.4rem; accent-color: var(--azul); }
+.marca-opcion span { padding: 0; }
+
+/* ------------------------------------------------------------------------------------------------ el resultado */
+
+#resultado { border-top: 2px solid var(--tinta); padding: calc(var(--renglon) / 2) 0 calc(var(--renglon) * 2); }
+#resultado h2 { font-size: clamp(1.5rem, 3vw, 2.25rem); line-height: calc(var(--renglon) * 1.5); letter-spacing: -0.02em; }
+#resultado h2:focus { outline: 0; }
+.conteo { display: flex; flex-wrap: wrap; gap: 0.6rem; padding: calc(var(--renglon) / 2) 0 0; }
+.cuenta { display: flex; flex-direction: column; align-items: flex-start; border-width: 1.5px; font-weight: 400; }
+.cuenta b { font-size: 1.75rem; line-height: 1.2; }
+.cuenta.pendiente b, tr.pendiente th { color: var(--rojo); }
+.cuenta.bien b, tr.bien th { color: var(--azul); }
+.cuenta[aria-pressed='true'] { background: var(--tinta); color: var(--hoja); }
+.cuenta[aria-pressed='true'] b { color: inherit; }
+
+.hoja { overflow-x: auto; background: var(--hoja); border: 1.5px solid var(--tinta); }
+table { width: 100%; min-width: 58rem; border-collapse: collapse; line-height: 1.4; }
+th, td { padding: 0.55rem 0.8rem; border-bottom: 1px solid var(--raya); text-align: left; vertical-align: top; }
+thead th { border-bottom: 2px solid var(--tinta); }
+tbody th { white-space: nowrap; }
+.numero { text-align: right; white-space: nowrap; }
+.archivo { max-width: 16rem; overflow-wrap: anywhere; }
+.motivo { min-width: 20rem; }
+.hoja ~ p { padding-top: calc(var(--renglon) / 2); }
+
+@media (max-width: 60rem) {
+  form { grid-template-columns: 1fr; row-gap: calc(var(--renglon) / 2); }
+}
+
+/* En el teléfono cada renglón es una ficha: seis columnas no caben y habría que recorrerlas de lado. */
+@media (max-width: 48rem) {
+  .hoja { overflow: visible; background: none; border: 0; }
+  table, tbody { display: block; min-width: 0; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tbody { display: grid; gap: calc(var(--renglon) / 2); }
+  tr { display: grid; gap: 0.35rem; padding: 0.8rem 1rem; background: var(--hoja); border: 1.5px solid var(--tinta); border-radius: 0.3rem; }
+  th, td { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.6rem; padding: 0; border: 0; overflow-wrap: anywhere; }
+  tbody th { display: block; }
+  td:empty { display: none; }
+  td::before { content: attr(data-columna); font-size: 0.875rem; line-height: 1.6; }
+  .numero { text-align: left; }
+  .archivo, .motivo { min-width: 0; max-width: none; }
+}

@@ -59,6 +59,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: estilo (ruff, configuración del repo)
         run: ruff check ..
+      - name: el motor que corre en el navegador (baja el intérprete y compara su huella)
+        run: python3 ../despliegue/motor_navegador.py
       # pytest sale con 5 si no encontró pruebas: eso ya falla. La cobertura se reporta, no es la compuerta;
       # la compuerta es una prueba por regla (docs/reglas.md), la paridad golden y los controles negativos.
       - run: pytest -q --junitxml=reporte.xml --cov=app --cov-report=xml --cov-report=term

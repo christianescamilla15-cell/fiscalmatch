@@ -335,6 +335,17 @@ obligatorio; en local, sin él, se saltan.
 | D4 | Un importe nuevo empieza la cuenta otra vez y detiene la prueba de los 120 órdenes, si estaba corriendo | `backend/tests/test_demo.py::test_un_importe_nuevo_empieza_la_cuenta_otra_vez`, `backend/tests/test_demo.py::test_probar_todos_se_detiene_si_cambias_un_importe_y_si_no_llega_al_final` |
 | D5 | Cambiar de idioma no borra lo probado; los dos idiomas dicen lo mismo y uno inexistente no rompe la página | `backend/tests/test_demo.py::test_cambiar_de_idioma_no_borra_lo_probado`, `backend/tests/test_demo.py::test_todo_esta_en_los_dos_idiomas` |
 
+«Concilia tus facturas» (`demo/facturas/`) no lleva copia: corre en el navegador los mismos archivos de `backend/app` que usa
+el comando `app.carpeta`. Los junta `despliegue/motor_navegador.py`, que también baja el intérprete y compara su huella.
+
+| # | Regla | Pruebas |
+|---|---|---|
+| D6 | El CSV que baja la página es idéntico al que escribe el comando con las mismas facturas | `backend/tests/test_facturas_navegador.py::test_la_pagina_contesta_lo_mismo_que_el_comando` |
+| D7 | Las facturas no salen del equipo: ya cargado el motor, conciliar no hace ninguna petición | `backend/tests/test_facturas_navegador.py::test_ya_cargado_el_motor_la_pagina_no_pide_nada_mas` |
+| D8 | Si falta algo o no se puede leer, la página dice qué y no concilia a medias; sus dos idiomas están completos | `backend/tests/test_facturas_navegador.py::test_lo_que_falta_o_esta_mal_se_dice_y_no_se_concilia`, `backend/tests/test_facturas_navegador.py::test_la_pagina_en_ingles_y_sus_textos_completos` |
+| D9 | Un ZIP se abre dentro de su carpeta, sólo saca los XML y, si está roto, tiene contraseña o al abrirse es demasiado grande, se explica | `backend/tests/test_facturas_navegador.py::test_un_zip_se_abre_dentro_de_su_carpeta_y_solo_saca_los_xml`, `backend/tests/test_facturas_navegador.py::test_un_zip_que_no_sirve_se_explica`, `backend/tests/test_facturas_navegador.py::test_un_zip_que_al_abrirse_llena_la_memoria_no_se_abre` |
+| D10 | Las opciones de la página son las del comando y viaja todo lo que el motor importa, nada más | `backend/tests/test_facturas_navegador.py::test_las_opciones_de_la_pagina_son_las_del_comando`, `backend/tests/test_facturas_navegador.py::test_viaja_todo_lo_que_importa_el_motor_y_nada_mas` |
+
 ## Lo que NO cubre esta tabla (y por qué)
 
 - **Vigencia real del certificado (V12)** y **estatus de cancelación**: exigen consultar al SAT; la cancelación la

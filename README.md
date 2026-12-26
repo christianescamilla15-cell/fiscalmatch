@@ -38,8 +38,11 @@ una. **[Ábrelo con datos inventados](https://ch-demo-fiscalmatch.vercel.app/por
 
 ## Con tus facturas
 
-Una carpeta con XML y una hoja con lo que esperas cobrar o pagar. Corre en tu equipo, sin base de datos y sin que nada salga
-de él:
+**[Concílialas en el navegador](https://ch-demo-fiscalmatch.vercel.app/facturas/)**: eliges tus XML, o el ZIP que baja del SAT,
+y una hoja con lo que esperas cobrar o pagar. No hay que instalar nada y los archivos no salen de tu equipo: la página baja el
+motor y lo corre ahí mismo. Una prueba exige que conteste lo mismo que el comando.
+
+También desde la terminal, sin base de datos:
 
 ```bash
 cd backend && pip install -r requirements.txt
@@ -55,7 +58,7 @@ el lote de comparación da lo mismo, salvo la factura que está cancelada ante e
 
 | | |
 |---|---|
-| Reglas | [148 reglas](docs/reglas.md), cada una con su prueba. Otra prueba revisa que no falte ninguna |
+| Reglas | [153 reglas](docs/reglas.md), cada una con su prueba. Otra prueba revisa que no falte ninguna |
 | Lote de comparación | 33 facturas sintéticas con su resultado declarado a mano, factura por factura y regla por regla. Coinciden las 33. Si se altera el lote, la prueba lo detecta |
 | Orden de llegada | Las 120 formas de ordenar cinco facturas dan el mismo reparto |
 | Demo | La página corre una copia del reparto en JavaScript. En 3,000 casos al azar decide lo mismo que el motor, y por el mismo motivo |

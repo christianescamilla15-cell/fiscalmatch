@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tally · Concilia tus facturas</title>
+<meta name="description" content="Elige tus CFDI y una hoja con lo que esperabas. Se concilian en tu navegador: ningún archivo sale de tu equipo.">
+<meta name="theme-color" content="#e4eedd">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fuentes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fuentes/bricolage-grotesque-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/estilo.css">
+<link rel="stylesheet" href="/facturas/estilo.css">
+<script type="module" src="/facturas/app.mjs"></script>
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="/" id="inicio">Tally</a>
+  <nav>
+    <a id="idioma" href="?lang=en" hreflang="en" lang="en">English</a>
+    <a href="/portal/" data-t="portal"></a>
+    <a href="https://github.com/christianescamilla15-cell/fiscalmatch" data-t="codigo"></a>
+  </nav>
+</header>
+
+<main class="propias">
+  <noscript><p class="aviso">Esta página necesita JavaScript para abrir tus facturas aquí mismo. También puedes hacerlo en la
+    terminal: las instrucciones están en <a href="https://github.com/christianescamilla15-cell/fiscalmatch">GitHub</a>.</p></noscript>
+
+  <div id="todo" hidden>
+    <h1 data-t="titulo"></h1>
+    <p class="entrada" data-t="entrada"></p>
+
+    <form id="forma" novalidate>
+      <div class="pide" id="pide-facturas">
+        <h2 data-t="facturas"></h2>
+        <p data-t="facturas_como"></p>
+        <p class="botones">
+          <label class="elige"><input type="file" id="facturas" accept=".xml,.zip" multiple><span data-t="elegir_facturas"></span></label>
+          <label class="elige"><input type="file" id="carpeta" webkitdirectory><span data-t="elegir_carpeta"></span></label>
+        </p>
+        <p class="elegido" id="elegido-facturas"></p>
+      </div>
+      <div class="pide" id="pide-hoja">
+        <h2 data-t="hoja"></h2>
+        <p><span data-t="hoja_como"></span> <a href="/facturas/motor/ejemplo.csv" download="esperado.csv" data-t="plantilla"></a></p>
+        <p class="botones">
+          <label class="elige"><input type="file" id="hoja" accept=".csv,text/csv"><span data-t="elegir_hoja"></span></label>
+        </p>
+        <p class="elegido" id="elegido-hoja"></p>
+      </div>
+      <div class="pide">
+        <h2><label for="receptor" data-t="receptor"></label></h2>
+        <p id="receptor-como" data-t="receptor_como"></p>
+        <p class="botones"><input type="text" id="receptor" maxlength="13" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="receptor-como"></p>
+        <details>
+          <summary data-t="mas"></summary>
+          <div class="opciones">
+            <label><span data-t="nombre"></span><input type="text" id="nombre" autocomplete="off"></label>
+            <label><span data-t="regimen"></span><input type="text" id="regimen" inputmode="numeric" maxlength="3" autocomplete="off"></label>
+            <label><span data-t="cp"></span><input type="text" id="cp" inputmode="numeric" maxlength="5" autocomplete="off"></label>
+            <label><span data-t="iva"></span><input type="text" id="iva" inputmode="decimal" value="16" autocomplete="off"></label>
+            <label><span data-t="tolerancia"></span><input type="text" id="tolerancia" inputmode="decimal" value="1.00" autocomplete="off"></label>
+            <label><span data-t="porcentaje"></span><input type="text" id="porcentaje" inputmode="decimal" value="0.5" autocomplete="off"></label>
+            <label class="marca-opcion"><input type="checkbox" id="sin_quincena"><span data-t="sin_quincena"></span></label>
+          </div>
+        </details>
+      </div>
+      <p class="botones ultimos">
+        <button type="submit" class="principal" id="conciliar" data-t="conciliar"></button>
+        <button type="button" id="ejemplo" data-t="ejemplo"></button>
+      </p>
+      <p class="estado" id="estado" role="status"></p>
+    </form>
+
+    <section id="resultado" hidden aria-labelledby="titulo-resultado">
+      <h2 id="titulo-resultado" tabindex="-1"></h2>
+      <div class="conteo" id="conteo" role="group"></div>
+      <p class="botones"><a class="boton" id="bajar" download="resultado.csv" data-t="bajar"></a></p>
+      <div class="hoja" tabindex="0" role="region" aria-labelledby="titulo-resultado">
+        <table>
+          <thead><tr><th data-t="col_resultado"></th><th data-t="col_archivo"></th><th data-t="col_rfc"></th><th class="numero" data-t="col_importe"></th><th data-t="col_venta"></th><th data-t="col_motivo"></th></tr></thead>
+          <tbody id="renglones"></tbody>
+        </table>
+      </div>
+      <p id="recorte"></p>
+      <p data-t="sat"></p>
+    </section>
+
+    <section class="razones">
+      <h2 data-t="privado"></h2>
+      <div class="fondo">
+        <p data-t="privado_como"></p>
+        <p data-t="privado_prueba"></p>
+        <p data-t="mismo"></p>
+        <p class="enlaces"><a href="/" id="juego" data-t="enlace_juego"></a> <a href="https://github.com/christianescamilla15-cell/fiscalmatch" data-t="enlace_codigo"></a></p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer><a href="https://christianhernandez.vercel.app" data-t="pie"></a></footer>
+</body>
+</html>
