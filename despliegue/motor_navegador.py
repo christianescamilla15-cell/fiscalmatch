@@ -44,6 +44,8 @@ def _bajar(nombre: str, huella: str, carpeta: Path) -> None:
     destino = carpeta / nombre
     if destino.is_file() and hashlib.sha256(destino.read_bytes()).hexdigest() == huella:
         return
+    # La dirección sale de las constantes de arriba, nunca de fuera, y lo bajado se compara con su huella.
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     with urllib.request.urlopen(CDN + nombre, timeout=60) as respuesta:
         contenido = respuesta.read()
     if hashlib.sha256(contenido).hexdigest() != huella:

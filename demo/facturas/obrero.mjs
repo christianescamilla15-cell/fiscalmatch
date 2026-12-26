@@ -24,7 +24,8 @@ function escribir(py, ruta, contenido) {
 
 const listo = () => (motor ??= arrancar().catch((error) => { motor = undefined; throw error; }));
 
-self.onmessage = async ({ data: { id, facturas, hoja, pedido } }) => {
+self.onmessage = async ({ origin, data: { id, facturas, hoja, pedido } }) => {
+  if (origin && origin !== self.location.origin) return;       // a este proceso sólo le escribe la página que lo abrió
   try {
     const py = await listo();
     if (!facturas) return self.postMessage({ id });
